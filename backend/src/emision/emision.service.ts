@@ -50,12 +50,21 @@ export class EmisionService implements OnModuleInit, OnModuleDestroy {
 
   /** Procesa los trabajos disponibles uno a uno. Devuelve cuántos procesó. */
   async procesarPendientes(): Promise<number> {
+    return this.procesarCola();
+  }
+
+  /** Procesa solo el trabajo de un expediente (p. ej., reintento puntual). */
+  async procesarExpediente(expedienteId: string): Promise<number> {
+    return this.procesarCola(expedienteId);
+  }
+
+  private async procesarCola(expedienteId?: string): Promise<number> {
     if (this.ocupado) return 0;
     this.ocupado = true;
     let n = 0;
     try {
       for (;;) {
-        const trabajo = await this.tomarTrabajo();
+        const trabajo = await this.tomarTrabajo(expedienteId);
         if (!trabajo) break;
         await this.procesar(trabajo.id, trabajo.expedienteId, trabajo.intentos);
         n++;
@@ -66,12 +75,20 @@ export class EmisionService implements OnModuleInit, OnModuleDestroy {
     return n;
   }
 
-  /** Toma un trabajo con bloqueo (SKIP LOCKED) para que dos procesos no emitan lo mismo. */
-  private async tomarTrabajo() {
+  /**
+   * Toma un trabajo con bloqueo (SKIP LOCKED) para que dos procesos no emitan lo mismo.
+   * Recupera también trabajos huérfanos: EN_PROCESO sin avance por más de 5 minutos (caída del proceso).
+   * La hora se compara con el reloj de la aplicación, que es el mismo que fija `disponibleAt`.
+   */
+  private async tomarTrabajo(expedienteId?: string) {
+    const ahora = new Date();
+    const huerfano = new Date(ahora.getTime() - 5 * 60 * 1000);
     return this.prisma.$transaction(async (tx) => {
+      const filtro = expedienteId ? Prisma.sql`AND "expedienteId" = ${expedienteId}::uuid` : Prisma.empty;
       const rows = await tx.$queryRaw<{ id: string; expedienteId: string; intentos: number }[]>`
         SELECT id, "expedienteId", intentos FROM "TrabajoEmision"
-        WHERE estado = 'PENDIENTE' AND "disponibleAt" <= now()
+        WHERE ((estado = 'PENDIENTE' AND "disponibleAt" <= ${ahora}) OR (estado = 'EN_PROCESO' AND "updatedAt" < ${huerfano}))
+        ${filtro}
         ORDER BY "createdAt" LIMIT 1 FOR UPDATE SKIP LOCKED`;
       if (!rows[0]) return null;
       await tx.trabajoEmision.update({ where: { id: rows[0].id }, data: { estado: 'EN_PROCESO', intentos: { increment: 1 } } });

@@ -449,6 +449,7 @@ model TrabajoConstancia {
   disponibleAt DateTime      @default(now())
   ultimoError  String?
   createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @default(now()) @updatedAt
 }
 
 enum RecursoDescarga {

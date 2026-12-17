@@ -210,10 +210,14 @@ export class EntregaService implements OnModuleInit, OnModuleDestroy {
     let n = 0;
     try {
       for (;;) {
+        const ahora = new Date();
+        const huerfano = new Date(ahora.getTime() - 5 * 60 * 1000);
         const t = await this.prisma.$transaction(async (tx) => {
+          // Incluye trabajos huérfanos (EN_PROCESO sin avance por más de 5 minutos tras una caída).
           const rows = await tx.$queryRaw<{ id: string; expedienteId: string; intentos: number }[]>`
             SELECT id, "expedienteId", intentos FROM "TrabajoConstancia"
-            WHERE estado = 'PENDIENTE' AND "disponibleAt" <= now() ORDER BY "createdAt" LIMIT 1 FOR UPDATE SKIP LOCKED`;
+            WHERE (estado = 'PENDIENTE' AND "disponibleAt" <= ${ahora}) OR (estado = 'EN_PROCESO' AND "updatedAt" < ${huerfano})
+            ORDER BY "createdAt" LIMIT 1 FOR UPDATE SKIP LOCKED`;
           if (!rows[0]) return null;
           await tx.trabajoConstancia.update({ where: { id: rows[0].id }, data: { estado: 'EN_PROCESO', intentos: { increment: 1 } } });
           return { ...rows[0], intentos: rows[0].intentos + 1 };

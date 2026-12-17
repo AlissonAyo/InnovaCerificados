@@ -290,3 +290,23 @@ tr.clickable:focus-visible td { background: #eff6ff; }
 .notif-panel li.unread button { background: #f0fdf4; border-left: 3px solid var(--primary); }
 .notif-panel li small { color: var(--muted); }
 .cert-actions { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+
+/* ---------- Módulo 7: verificador público ---------- */
+.verif-page { max-width: 1040px; margin: 0 auto; padding: 20px 16px 40px; display: flex; flex-direction: column; gap: 14px; }
+.verif-head { display: flex; align-items: center; gap: 12px; }
+.verif-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.verif-form { display: flex; gap: 8px; flex-wrap: wrap; }
+.verif-form input { flex: 1; min-width: 220px; height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; text-transform: uppercase; }
+.verif-camara { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.verif-camara video { width: 100%; border-radius: 8px; background: #000; max-height: 320px; }
+.dropzone { border: 2px dashed var(--border); border-radius: 12px; padding: 22px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.dropzone.over { border-color: var(--primary); background: var(--primary-50); }
+.verif-res { margin-top: 12px; border-radius: 10px; padding: 14px; border: 1px solid; }
+.verif-res > strong { font-size: 16px; display: block; margin-bottom: 6px; }
+.verif-big > strong { font-size: 22px; }
+.verif-ok { background: #f0fdf4; border-color: #86efac; color: #14532d; }
+.verif-bad { background: var(--danger-50); border-color: #fca5a5; color: #7f1d1d; }
+.verif-warn { background: var(--warning-50); border-color: #fcd34d; color: #78350f; }
+.verif-info { background: #eff6ff; border-color: #bfdbfe; color: #1e3a8a; }
+.verif-neutral { background: #f1f5f9; border-color: #cbd5e1; color: #334155; }
+@media (max-width: 800px) { .verif-grid { grid-template-columns: 1fr; } }

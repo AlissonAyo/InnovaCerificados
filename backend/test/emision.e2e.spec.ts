@@ -56,7 +56,7 @@ async function aprobado(tipo: 'CERTIFICADO_PROVISIONAL' | 'TITULO_DEFINITIVO' = 
 /** Procesa la cola hasta que el expediente tenga certificado (espera si otra llamada está procesando). */
 async function emitir(expId: string) {
   for (let i = 0; i < 100; i++) {
-    await emision.procesarPendientes();
+    await emision.procesarExpediente(expId);
     const c = await prisma.certificado.findFirst({ where: { expedienteId: expId }, orderBy: { version: 'desc' } });
     if (c) return c;
     await new Promise((r) => setTimeout(r, 200));
@@ -70,8 +70,6 @@ beforeAll(async () => {
   firma = app.get(FIRMA_PROVIDER);
   vault = app.get(FileVaultService);
   await activarPolitica(RSA);
-  // Las suites anteriores dejan aprobaciones encoladas: se procesan antes de empezar.
-  while ((await emision.procesarPendientes()) > 0);
 }, 300_000);
 afterAll(async () => {
   await activarPolitica(RSA);
@@ -136,11 +134,31 @@ describe('Emisión y firma', () => {
   });
 });
 
+describe('Resiliencia de la cola', () => {
+  it('un trabajo huérfano (proceso caído a mitad de la emisión) se retoma y se emite', async () => {
+    const { expId } = await aprobado();
+    // Simula una caída: el trabajo quedó EN_PROCESO hace 10 minutos y el expediente en generación.
+    await prisma.$executeRawUnsafe(
+      `UPDATE "TrabajoEmision" SET estado = 'EN_PROCESO', "updatedAt" = now() - interval '10 minutes' WHERE "expedienteId" = '${expId}'`,
+    );
+    const c = await emitir(expId);
+    expect(c.estado).toBe('VIGENTE');
+    expect((await prisma.trabajoEmision.findFirstOrThrow({ where: { expedienteId: expId } })).estado).toBe('COMPLETADO');
+  });
+
+  it('un trabajo EN_PROCESO reciente no se toma dos veces', async () => {
+    const { expId } = await aprobado();
+    await prisma.trabajoEmision.updateMany({ where: { expedienteId: expId }, data: { estado: 'EN_PROCESO' } });
+    expect(await emision.procesarExpediente(expId)).toBe(0);
+    await prisma.trabajoEmision.updateMany({ where: { expedienteId: expId }, data: { estado: 'PENDIENTE' } });
+  });
+});
+
 describe('Agilidad criptográfica', () => {
   it('perfil no operativo: la emisión se suspende (fail-closed) y se reanuda al activar un perfil válido', async () => {
     const { expId } = await aprobado();
     await activarPolitica('PERFIL-INEXISTENTE-V0');
-    while ((await emision.procesarPendientes()) > 0);
+    await emision.procesarExpediente(expId);
     const t = await prisma.trabajoEmision.findFirstOrThrow({ where: { expedienteId: expId } });
     expect(t.estado).toBe('SUSPENDIDO');
     expect(await prisma.certificado.count({ where: { expedienteId: expId } })).toBe(0);

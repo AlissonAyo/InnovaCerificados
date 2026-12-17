@@ -42,7 +42,7 @@ async function emitido() {
   await o.c.post(`/api/expedientes/${exp.id}/enviar-aprobacion`);
   await cert.c.post(`/api/expedientes/${exp.id}/aprobar`, { codigoMfa: await codigoMfa(prisma, cert) });
   for (let i = 0; i < 100 && !(await prisma.certificado.findFirst({ where: { expedienteId: exp.id } })); i++) {
-    await emision.procesarPendientes();
+    await emision.procesarExpediente(exp.id);
     await new Promise((r) => setTimeout(r, 200));
   }
   const c = await prisma.certificado.findFirstOrThrow({ where: { expedienteId: exp.id } });
@@ -68,7 +68,6 @@ beforeAll(async () => {
   vault = app.get(FileVaultService);
   firma = app.get(FIRMA_PROVIDER);
   await prisma.politicaCriptografica.create({ data: { perfil: 'PADES-RSA3072-SHA256-V1', nota: 'Prueba automatizada' } });
-  while ((await emision.procesarPendientes()) > 0);
 }, 300_000);
 afterAll(async () => {
   await app.close();

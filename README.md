@@ -11,6 +11,7 @@ Tres capas, monolito modular (NestJS) + worker criptográfico separado (pendient
 | Presentación | `frontend/` Next.js (proxy `/api` → backend) | Zona 2 DMZ: Portal Web Trámites |
 | Lógica | `backend/` NestJS | Zona 4: Backend / API Gateway |
 | Datos | PostgreSQL 16 (`docker-compose.yml`) | Zona 6: BD Principal |
+| Datos | Rol `verificador_ro` (solo lectura) usado por el verificador | Zona 6: Réplica Verificación RO (en laboratorio: misma base, rol separado) |
 | Datos | Repositorio documental cifrado (`backend/storage/`) | Zona 6: Repositorio WORM (en laboratorio: disco local cifrado, sin WORM) |
 | Seguridad | ClamAV (`docker-compose.yml`) | Zona 2: Anti-Malware / Sandbox CDR |
 | Notificaciones | Mailpit (`docker-compose.yml`, interfaz http://127.0.0.1:8025) | Zona 2: SMTP Relay Seguro |
@@ -26,6 +27,8 @@ cp .env.example backend/.env        # completar DATABASE_URL, DATA_ENCRYPTION_KE
 docker compose up -d                # PostgreSQL (55432), ClamAV (3310) y servicio criptográfico (8443), todos en 127.0.0.1
 cd backend && npm install && npx prisma migrate deploy && npm run seed && npm run build && npm start
 cd frontend && npm install && npm run build && npm start   # http://localhost:3000
+# Reinicio rápido de ambos servidores (Git Bash): ./reiniciar.sh
+# Rol de solo lectura del verificador (una vez): cd backend && npm run db:rol-verificador
 ```
 
 Usuarios sintéticos del seed (contraseña = `SEED_PASSWORD`): `graduado.demo@lab.espe.test`, `operador.demo@lab.espe.test`, `certificador.demo@lab.espe.test`. Cada uno enrola su MFA en el primer ingreso.
@@ -42,7 +45,7 @@ Pruebas: `cd backend && npm test` (unitarias + integración contra PostgreSQL y 
 | 4 | Aprobación con MFA de operación crítica y segregación de funciones | Implementado |
 | 5 | Generación PDF + firma PAdES (SoftHSM, TSA de laboratorio) y agilidad criptográfica | Implementado |
 | 6 | Entrega, notificaciones, constancia y registro oficial | Implementado |
-| 7 | Verificador independiente | Pendiente |
+| 7 | Verificador independiente (público, solo lectura) | Implementado |
 | 8 | Revocación y sustitución | Pendiente |
 
 ## Módulo 1 – Controles y evidencia
@@ -170,3 +173,30 @@ Pruebas: cada suite desactiva al terminar los usuarios sintéticos que creó (no
 - Integración real con el órgano rector (SNIESE): hoy conciliación manual.
 - Feriados en el cálculo de días hábiles.
 - Opción de entrega física en sede o mensajería segura (prevista en la matriz legal; fuera del sistema web).
+
+## Módulo 7 – Verificador independiente
+
+Portal público en `/verificar` y `/verificar/<código>` (destino del QR): sin cuenta, solo lectura, datos mínimos (tipo, titular, carrera, fecha, estado, huella). Nunca muestra expedientes, notas, cédula, correo ni el PDF.
+
+| Control | Riesgo que mitiga | Implementación | Prueba (`test/verificacion.e2e.spec.ts`) |
+|---|---|---|---|
+| El QR solo consulta el registro; la autenticidad se comprueba con el PDF | QR copiado o fotografiado | `consultarCodigo` advierte; `verificarArchivo` decide | «sin cuenta, muestra solo datos mínimos…» |
+| Verificación del PDF: firma, sello de tiempo, cobertura completa, huella en el registro y estado | Falsificación, alteración | `VerificacionService.verificarArchivo` + pyHanko | «VALIDO», «ALTERADO», «SIN_FIRMA» |
+| QR de otro certificado | Reutilizar el QR de un documento auténtico | Compara la huella del PDF con la del código | «QR copiado → QR_NO_CORRESPONDE» |
+| Estados revocado / sustituido | Uso de documentos sin validez | Estado del registro | «REVOCADO», «SUSTITUIDO» |
+| Fail-closed si el servicio criptográfico no responde | Declarar válido sin evidencia | `NO_VERIFICABLE` (503) | «indisponibilidad → NO_VERIFICABLE» |
+| Conexión con rol `verificador_ro`: solo SELECT de lo necesario + INSERT de la consulta | Modificación o lectura de datos sensibles desde el portal público | migración `verificador` (GRANT por columna) | «no puede modificar registros ni leer datos sensibles» |
+| Registro de consultas sin IP (HMAC truncado) | Datos personales innecesarios | `VerificacionConsulta.origen` | «sin guardar la IP» |
+| Límite de 20 consultas/min por IP; códigos de 128 bits | Enumeración de códigos | `@Throttle` | «429» |
+| El PDF subido se analiza en memoria y no se guarda | Retención innecesaria | controlador | — |
+
+Lectura del QR con la cámara: API nativa `BarcodeDetector` del navegador (sin librerías); si no está disponible, se escribe el código.
+
+### Correcciones de resiliencia (detectadas en este módulo)
+
+- Trabajos de emisión y de constancia «huérfanos» (proceso caído a mitad de la firma) se retoman tras 5 minutos; antes quedaban `EN_PROCESO` para siempre. Prueba: «un trabajo huérfano… se retoma».
+
+### Pendientes conocidos del módulo 7
+
+- Réplica física separada del emisor (hoy: misma base con rol de solo lectura).
+- Mostrar la versión vigente cuando un certificado fue sustituido (módulo 8).
