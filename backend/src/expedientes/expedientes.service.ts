@@ -132,6 +132,13 @@ export class ExpedientesService {
         },
         validaciones: { orderBy: { at: 'desc' }, take: 1, select: { at: true, aprobada: true, resultados: true } },
         aprobaciones: { orderBy: { at: 'asc' }, select: { decision: true, motivo: true, at: true, certificador: { select: { fullName: true } } } },
+        cambios: {
+          orderBy: { createdAt: 'asc' },
+          select: {
+            id: true, tipo: true, campo: true, valorAnterior: true, valorPropuesto: true, motivo: true, estado: true, notaRevision: true,
+            motivoDecision: true, createdAt: true, decididaAt: true, solicitante: { select: { fullName: true } },
+          },
+        },
         constancia: { select: { id: true, codigoVerificacion: true, sha256: true, emitidaAt: true } },
         registroOficial: { select: { estado: true, numeroRegistro: true, remitidoAt: true, confirmadoAt: true } },
         certificados: {

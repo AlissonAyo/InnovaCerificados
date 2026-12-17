@@ -79,6 +79,16 @@ export class VerificacionService implements OnModuleDestroy {
     };
   }
 
+  /** Para un documento sustituido: solo informa que existe una versión vigente y su fecha (sin su código). */
+  private async versionVigente(r: Registro) {
+    if (r.recurso !== 'CERTIFICADO' || r.estado !== 'SUSTITUIDO') return null;
+    const actual = await this.db.certificado.findFirst({
+      where: { expediente: { certificados: { some: { id: r.id } } }, estado: 'VIGENTE' },
+      select: { version: true, emitidoAt: true },
+    });
+    return actual ? { version: actual.version, fecha: actual.emitidoAt } : null;
+  }
+
   private publico(r: Registro) {
     return {
       tipo: r.tipo,
@@ -116,7 +126,7 @@ export class VerificacionService implements OnModuleDestroy {
     await this.registrar(resultado, false, ip, codigo, r);
     return {
       resultado,
-      registro: r ? this.publico(r) : null,
+      registro: r ? { ...this.publico(r), versionVigente: await this.versionVigente(r) } : null,
       aviso: 'El código o QR solo consulta el registro. Para comprobar que su documento es auténtico e íntegro, verifique el PDF que recibió.',
     };
   }
@@ -179,7 +189,9 @@ export class VerificacionService implements OnModuleDestroy {
       resultado,
       mensaje,
       sha256,
-      registro: porHash && ['VALIDO', 'REVOCADO', 'SUSTITUIDO'].includes(resultado) ? this.publico(porHash) : null,
+      registro: porHash && ['VALIDO', 'REVOCADO', 'SUSTITUIDO'].includes(resultado)
+        ? { ...this.publico(porHash), versionVigente: await this.versionVigente(porHash) }
+        : null,
       firma: detalleFirma,
     };
   }

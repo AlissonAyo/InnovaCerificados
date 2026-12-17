@@ -138,6 +138,8 @@ export class EmisionService implements OnModuleInit, OnModuleDestroy {
 
       const storageKey = await this.vault.put(firmado.pdf);
       await this.prisma.$transaction(async (tx) => {
+        // Nueva versión por corrección: la anterior queda SUSTITUIDA (se conserva, no se borra).
+        await tx.certificado.updateMany({ where: { expedienteId, estado: 'VIGENTE' }, data: { estado: 'SUSTITUIDO' } });
         const cert = await tx.certificado.create({
           data: {
             expedienteId,

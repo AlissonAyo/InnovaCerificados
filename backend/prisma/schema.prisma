@@ -47,6 +47,9 @@ model User {
   RegistroOficial     RegistroOficial[]
   EnlaceDescarga      EnlaceDescarga[]
   Descarga            Descarga[]
+  cambiosSolicitados  SolicitudCambio[]     @relation("CambioSolicitante")
+  cambiosRevisados    SolicitudCambio[]     @relation("CambioRevisor")
+  cambiosDecididos    SolicitudCambio[]     @relation("CambioCertificador")
 
   @@index([role])
 }
@@ -141,6 +144,7 @@ model Expediente {
   registroOficial   RegistroOficial?
   constancia        Constancia?
   trabajoConstancia TrabajoConstancia?
+  cambios           SolicitudCambio[]
 
   @@index([graduadoId])
   @@index([operadorId, estado])
@@ -498,4 +502,50 @@ model VerificacionConsulta {
   origen           String?
 
   @@index([at])
+}
+
+// ---------------- Módulo 8: corrección (sustitución) y revocación ----------------
+
+enum TipoCambio {
+  CORRECCION
+  REVOCACION
+}
+
+enum CampoCorreccion {
+  NOMBRE
+  CARRERA
+}
+
+enum EstadoSolicitudCambio {
+  SOLICITADA
+  REVISADA
+  APROBADA
+  RECHAZADA
+}
+
+/// Cambio sobre un documento ya emitido. Doble control: el operador revisa y el certificador decide
+/// (personas distintas, con MFA). Nada se borra: la versión anterior queda SUSTITUIDA o REVOCADA.
+model SolicitudCambio {
+  id             String                @id @default(uuid()) @db.Uuid
+  expedienteId   String                @db.Uuid
+  expediente     Expediente            @relation(fields: [expedienteId], references: [id])
+  tipo           TipoCambio
+  campo          CampoCorreccion?
+  valorAnterior  String?
+  valorPropuesto String?
+  motivo         String
+  estado         EstadoSolicitudCambio @default(SOLICITADA)
+  solicitanteId  String                @db.Uuid
+  solicitante    User                  @relation("CambioSolicitante", fields: [solicitanteId], references: [id])
+  revisorId      String?               @db.Uuid
+  revisor        User?                 @relation("CambioRevisor", fields: [revisorId], references: [id])
+  notaRevision   String?
+  revisadaAt     DateTime?
+  certificadorId String?               @db.Uuid
+  certificador   User?                 @relation("CambioCertificador", fields: [certificadorId], references: [id])
+  motivoDecision String?
+  decididaAt     DateTime?
+  createdAt      DateTime              @default(now())
+
+  @@index([expedienteId, estado])
 }

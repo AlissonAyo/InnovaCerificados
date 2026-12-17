@@ -86,7 +86,17 @@ export class EntregaService implements OnModuleInit, OnModuleDestroy {
       });
       return;
     }
-    await tx.registroOficial.create({ data: { expedienteId } });
+    // Título corregido: la nueva versión requiere conciliar de nuevo el registro (corrección nacional).
+    const previo = await tx.registroOficial.findUnique({ where: { expedienteId } });
+    if (previo) {
+      await tx.registroOficial.update({
+        where: { expedienteId },
+        data: { estado: 'PENDIENTE', remitidoAt: new Date(), numeroRegistro: null, confirmadoAt: null, confirmadoPorId: null },
+      });
+      await this.audit.record({ action: 'REGISTRO_OFICIAL_REABIERTO', entityType: 'Expediente', entityId: expedienteId, details: { numeroAnterior: previo.numeroRegistro } }, tx);
+    } else {
+      await tx.registroOficial.create({ data: { expedienteId } });
+    }
     await this.notif.notificar(tx, [exp.graduadoId], {
       tipo: 'REGISTRO_PENDIENTE', titulo: 'Título emitido, pendiente de registro oficial',
       mensaje: 'Su título se entregará cuando se confirme su registro ante el órgano rector.', expedienteId, codigo: exp.codigo,

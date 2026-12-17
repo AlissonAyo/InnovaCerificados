@@ -16,7 +16,9 @@ export const TRANSICIONES: Partial<Record<EstadoExpediente, EstadoExpediente[]>>
   APROBADO: ['EN_GENERACION'],
   EN_GENERACION: ['EMITIDO'],
   // Provisional: inmediato. Título definitivo: solo tras confirmar el registro oficial.
-  EMITIDO: ['DISPONIBLE'],
+  EMITIDO: ['DISPONIBLE', 'EN_GENERACION'],
+  // Corrección aprobada: se genera una nueva versión (la anterior queda sustituida).
+  DISPONIBLE: ['EN_GENERACION'],
 };
 
 export function puedeTransicionar(desde: EstadoExpediente, hacia: EstadoExpediente) {
