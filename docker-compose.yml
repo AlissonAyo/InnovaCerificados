@@ -1,0 +1,21 @@
+# Entorno de desarrollo/laboratorio. Ver README para la correspondencia con el diagrama de red V3.
+services:
+  db:
+    image: postgres:16.4-alpine
+    container_name: certificados-db
+    environment:
+      POSTGRES_DB: certificados
+      POSTGRES_USER: certificados_app
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Definir DB_PASSWORD en .env}
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U certificados_app -d certificados"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  db-data:

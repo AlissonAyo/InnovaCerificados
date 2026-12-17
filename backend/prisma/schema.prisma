@@ -1,0 +1,76 @@
+// Modelo de datos. Módulo 1: autenticación, MFA, roles, sesiones y auditoría protegida.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// Los 4 roles acordados. TERCERO no tiene cuenta (verificación pública sin sesión),
+/// por eso no aparece en la base de datos.
+enum Role {
+  GRADUADO
+  OPERADOR
+  CERTIFICADOR
+}
+
+model User {
+  id             String    @id @default(uuid()) @db.Uuid
+  email          String    @unique
+  fullName       String
+  role           Role
+  passwordHash   String
+  /// Secreto TOTP cifrado con AES-256-GCM (nunca en claro).
+  mfaSecretEnc   String?
+  mfaEnabled     Boolean   @default(false)
+  /// Último paso TOTP aceptado: impide reutilizar un código (replay).
+  lastTotpStep   BigInt?
+  failedAttempts Int       @default(0)
+  lockedUntil    DateTime?
+  active         Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  sessions Session[]
+
+  @@index([role])
+}
+
+model Session {
+  id          String    @id @default(uuid()) @db.Uuid
+  /// SHA-256 del token opaco que viaja en la cookie; el token en claro no se guarda.
+  tokenHash   String    @unique
+  csrfToken   String
+  userId      String    @db.Uuid
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// false = sesión previa a MFA (solo permite completar el segundo factor).
+  mfaVerified Boolean   @default(false)
+  ip          String?
+  userAgent   String?
+  createdAt   DateTime  @default(now())
+  lastSeenAt  DateTime  @default(now())
+  expiresAt   DateTime
+  revokedAt   DateTime?
+
+  @@index([userId])
+}
+
+/// Registro de auditoría encadenado por hash. Un trigger en la base impide UPDATE y DELETE.
+model AuditEvent {
+  seq        BigInt   @id @default(autoincrement())
+  at         DateTime @default(now())
+  actorId    String?  @db.Uuid
+  action     String
+  entityType String?
+  entityId   String?
+  ip         String?
+  details    Json?
+  prevHash   String
+  hash       String   @unique
+
+  @@index([actorId])
+  @@index([action])
+}
