@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { Acceso } from '@/components/Acceso';
 import { HelpButton } from '@/components/tour/HelpButton';
 import { apiSend, setCsrfToken } from '@/lib/api';
 import { useSession } from '@/lib/session';
@@ -73,14 +74,11 @@ export default function MfaPage() {
   if (loading || !me) return null;
 
   return (
-    <main className="auth-page">
+    <Acceso>
       <div className="auth-card">
         <div className="auth-head">
           <div>
-            <div className="brand">
-              <span className="brand-mark">E</span> Certificados ESPE
-            </div>
-            <h1 style={{ fontSize: 20, marginTop: 14 }}>{enrolling ? 'Configurar MFA' : 'Verificación MFA'}</h1>
+            <h1 className="acceso-titulo">{enrolling ? 'Configurar MFA' : 'Verificación MFA'}</h1>
             <p>Paso 2 de 2: segundo factor</p>
           </div>
           <HelpButton steps={enrolling ? TOUR_ENROLL : TOUR_VERIFY} />
@@ -124,6 +122,6 @@ export default function MfaPage() {
           </button>
         </form>
       </div>
-    </main>
+    </Acceso>
   );
 }

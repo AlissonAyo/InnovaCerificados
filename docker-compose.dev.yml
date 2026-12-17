@@ -1,0 +1,39 @@
+# SOLO desarrollo y pruebas en el equipo: publica en 127.0.0.1 los servicios de infraestructura para
+# ejecutar backend/frontend con `npm` y la suite de pruebas. No forma parte del despliegue segmentado.
+services:
+  db:
+    ports: ["127.0.0.1:55432:5432"]
+    networks: [zona6_datos, dev]
+  clamav:
+    ports: ["127.0.0.1:3310:3310"]
+  crypto:
+    ports: ["127.0.0.1:8443:8080"]
+    networks: [zona5_cripto, dev]
+  mailpit:
+    ports: ["127.0.0.1:1025:1025", "127.0.0.1:8025:8025"]
+  s3:
+    ports: ["127.0.0.1:8333:8333"]
+    networks: [zona6_datos, dev]
+
+  # Suite de pruebas oficial (Linux + Node 22, igual que producción):
+  #   docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm pruebas
+  pruebas:
+    profiles: ["pruebas"]
+    build: { context: ./backend, target: build }
+    image: certificados-backend:pruebas
+    command: ["npx", "jest", "--runInBand"]
+    env_file: ./backend/.env
+    environment:
+      DATABASE_URL: postgresql://certificados_rt:${APP_DB_PASSWORD}@db:5432/certificados?schema=public
+      MIGRATE_DATABASE_URL: postgresql://certificados_app:${DB_PASSWORD}@db:5432/certificados?schema=public
+      VERIFY_DATABASE_URL: postgresql://verificador_ro:${VERIFY_DB_PASSWORD}@db:5432/certificados?schema=public
+      CLAMAV_HOST: clamav
+      CRYPTO_SERVICE_URL: http://crypto:8080
+      SMTP_HOST: mailpit
+      S3_HOST: s3
+      NODE_ENV: test
+    networks: [zona4_backend, zona5_cripto, zona6_datos]
+
+networks:
+  # Red con salida al equipo para los puertos publicados (las zonas internas no la tienen).
+  dev: {}

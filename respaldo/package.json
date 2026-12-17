@@ -1,0 +1,5 @@
+{
+  "name": "certificados-respaldo",
+  "private": true,
+  "dependencies": { "minio": "8.0.6" }
+}

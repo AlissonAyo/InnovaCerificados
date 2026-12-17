@@ -9,3 +9,5 @@ backend/storage/
 next-env.d.ts
 *.tsbuildinfo
 backend/storage-test/
+__pycache__/
+*.pyc

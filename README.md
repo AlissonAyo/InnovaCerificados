@@ -1,39 +1,64 @@
 # Sistema seguro de emisión y verificación de certificados – ESPE
 
-Proyecto académico. Fuentes de diseño (carpeta `Examen/`): matriz legal, flujo general, flujo criptográfico y diagrama de red V3.
+Proyecto académico. Fuentes de diseño (carpeta `Examen/`): matriz legal, flujo general, flujo criptográfico y diagrama de red **V4** (`Diagrama_Red_CertificadoV4.drawio` / `.xml`). Cada nodo del diagrama de red es un servicio de `docker-compose.yml` y cada zona es una red Docker.
 
-## Arquitectura
+## Arquitectura (diagrama de red V4)
 
-Tres capas, monolito modular (NestJS) + worker criptográfico separado (pendiente, módulo de firma).
+Monolito modular (NestJS) + worker de emisión + servicio criptográfico separado. Solo el proxy publica puertos; las zonas 4, 5 y 6 son redes `internal` (sin salida a Internet).
 
-| Capa | Componente | Equivalente en el diagrama de red V3 |
+| Zona (red Docker) | Servicio | Función |
 |---|---|---|
-| Presentación | `frontend/` Next.js (proxy `/api` → backend) | Zona 2 DMZ: Portal Web Trámites |
-| Lógica | `backend/` NestJS | Zona 4: Backend / API Gateway |
-| Datos | PostgreSQL 16 (`docker-compose.yml`) | Zona 6: BD Principal |
-| Datos | Rol `verificador_ro` (solo lectura) usado por el verificador | Zona 6: Réplica Verificación RO (en laboratorio: misma base, rol separado) |
-| Datos | Repositorio documental cifrado (`backend/storage/`) | Zona 6: Repositorio WORM (en laboratorio: disco local cifrado, sin WORM) |
-| Seguridad | ClamAV (`docker-compose.yml`) | Zona 2: Anti-Malware / Sandbox CDR |
-| Notificaciones | Mailpit (`docker-compose.yml`, interfaz http://127.0.0.1:8025) | Zona 2: SMTP Relay Seguro |
-| Criptografía | `crypto-service/` (Python, pyHanko, SoftHSM2, `openssl ts`) | Zona 4: Servicio Criptográfico + Zona 5: HSM/KMS, Políticas, Conector TSA |
+| 2 DMZ (`zona2_dmz`) | `proxy` (Caddy 2.10) | Único punto expuesto: TLS 1.3, HSTS, `http`→`https`. `certificados.localhost` → portal-web, `verificar.localhost` → portal-qr |
+| 2 DMZ | `portal-web` (Next.js, `PORTAL=tramites`) | Portal de trámites de los 3 roles con cuenta |
+| 2 DMZ | `portal-qr` (misma imagen, `PORTAL=verificador`) | Solo `/verificar`; cualquier otra ruta responde 404 |
+| 2 DMZ | `clamav` | Antimalware de cada carga (fail-closed) |
+| 2 DMZ | `mailpit` | Relay SMTP de laboratorio (interfaz http://127.0.0.1:8025) |
+| 4 Backend (`zona4_backend`) | `backend` (NestJS) | API: RBAC, MFA, CSRF, SoD, máquina de estados, visor seguro, verificador con rol de BD de solo lectura |
+| 4 Backend | `worker` (`node dist/worker.js`) | Cola persistente en PostgreSQL: generación PDF+QR, firma, WORM, correos y anclas de auditoría |
+| 5 Criptográfica (`zona5_cripto`) | `crypto` (Python, pyHanko) | API + SoftHSM2 (PKCS#11), CA, CRL y TSA RFC 3161 de laboratorio |
+| 6 Datos (`zona6_datos`) | `db` (PostgreSQL 16) | Roles `certificados_rt` (app, sin dueño), `verificador_ro`, `respaldo_ro`; auditoría encadenada |
+| 6 Datos | `s3` (SeaweedFS 4.50) | Repositorio WORM: bucket `emitidos` con Object Lock COMPLIANCE; identidades app / respaldo / admin |
+| 6 Datos | `respaldo` | Respaldos pull-only cifrados (AES-256-GCM) cada 60 min + prueba de restauración |
+| — | `init` (tarea única) | Migraciones (dueño), roles de BD, buckets WORM y usuarios sintéticos |
 
-Roles: `GRADUADO`, `OPERADOR`, `CERTIFICADOR` y Tercero verificador (sin cuenta). El personal de TI no es usuario de la aplicación: crea cuentas con `npm run user:create`.
+Nodos del diseño original que **no** se implementan (no se pueden simular con fidelidad en el laboratorio) y se retiraron del diagrama: firewalls (reemplazados por redes aisladas), IdP/MFA externo (MFA integrado), TSA/AC legal, VPN, bastión, NTS, réplica RO separada, SIEM, monitoreo y staging (comandos de TI).
 
-## Ejecutar en local
+Roles: `GRADUADO`, `OPERADOR`, `CERTIFICADOR` y Tercero verificador (sin cuenta). Las cuentas se crean desde la aplicación (ver «Registro seguro de cuentas»); el personal de TI no es usuario de la aplicación y solo opera la infraestructura con comandos (`docker compose exec backend npx ts-node scripts/…`).
+
+## Ejecutar
 
 ```bash
-cp .env.example .env                # completar DB_PASSWORD
-cp .env.example backend/.env        # completar DATABASE_URL, DATA_ENCRYPTION_KEY, SEED_PASSWORD
-docker compose up -d                # PostgreSQL (55432), ClamAV (3310) y servicio criptográfico (8443), todos en 127.0.0.1
-cd backend && npm install && npx prisma migrate deploy && npm run seed && npm run build && npm start
-cd frontend && npm install && npm run build && npm start   # http://localhost:3000
-# Reinicio rápido de ambos servidores (Git Bash): ./reiniciar.sh
-# Rol de solo lectura del verificador (una vez): cd backend && npm run db:rol-verificador
+cp .env.example .env                 # completar todas las contraseñas y claves
+docker compose up -d --build         # despliegue segmentado completo
+# https://certificados.localhost  (trámites)   https://verificar.localhost  (verificador)
+# Caddy usa su CA local: el navegador avisará que el certificado no es de confianza (laboratorio).
 ```
 
-Usuarios sintéticos del seed (contraseña = `SEED_PASSWORD`): `graduado.demo@lab.espe.test`, `operador.demo@lab.espe.test`, `certificador.demo@lab.espe.test`. Cada uno enrola su MFA en el primer ingreso.
+Desarrollo y pruebas (publica en 127.0.0.1 los puertos de infraestructura: 55432, 3310, 8443, 8333, 1025/8025):
 
-Pruebas: `cd backend && npm test` (unitarias + integración contra PostgreSQL y ClamAV reales, en la base separada `certificados_test`; crearla una vez con `docker exec certificados-db psql -U certificados_app -d certificados -c "CREATE DATABASE certificados_test"`).
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+./reiniciar.sh                       # backend (4000) y frontend (3000) con npm, fuera de contenedores
+# Suite oficial (Linux + Node 22, igual que producción; base certificados_test y buckets *-test):
+docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm pruebas
+```
+
+Usuarios sintéticos del seed (contraseña = `SEED_PASSWORD`): `graduado.demo@lab.espe.test`, `operador.demo@lab.espe.test`, `certificador.demo@lab.espe.test`, `certificador2.demo@lab.espe.test`. Cada uno enrola su MFA en el primer ingreso. `carla.pendiente@lab.espe.test` (cédula `1700000002`) consta en el registro académico pero aún no tiene contraseña: se activa desde «Activar mi cuenta».
+
+En Windows con Node 24, `npm test` puede terminar con una caída nativa `0xC0000409` del proceso de Jest (no es un fallo de las pruebas). Por eso la suite oficial se ejecuta en el contenedor Linux.
+
+### Comandos de TI
+
+| Comando (`docker compose exec backend npx ts-node scripts/…`) | Paso del flujo criptográfico |
+|---|---|
+| `cripto.ts vigilar` | Monitorear perfiles, generaciones de clave, vencimientos y riesgo cuántico |
+| `cripto.ts probar-perfil <PERFIL>` | Probar la alternativa con un PDF sintético |
+| `cripto.ts revocar-clave <PERFIL> "<motivo>"` | Clave comprometida: CRL y suspensión (fail-closed) |
+| `cripto.ts rotar-clave <PERFIL> "<motivo>"` | Nueva generación de clave en el HSM |
+| `politica-cripto.ts` (`npm run cripto:politica`) | Activar un perfil probado (nueva versión de la política) |
+| `cripto.ts reevaluar` | Re-verificar los documentos vigentes |
+| `cripto.ts anclar` / `auditoria.ts verificar\|exportar` | Ancla firmada y verificación de la cadena de auditoría |
+| `docker compose exec respaldo node respaldo.js ahora\|restaurar-prueba` | Respaldo inmediato / prueba de restauración (RTO) |
 
 ## Estado por módulo
 
@@ -46,7 +71,9 @@ Pruebas: `cd backend && npm test` (unitarias + integración contra PostgreSQL y 
 | 5 | Generación PDF + firma PAdES (SoftHSM, TSA de laboratorio) y agilidad criptográfica | Implementado |
 | 6 | Entrega, notificaciones, constancia y registro oficial | Implementado |
 | 7 | Verificador independiente (público, solo lectura) | Implementado |
-| 8 | Revocación y sustitución | Pendiente |
+| 8 | Corrección (sustitución) y revocación con doble control | Implementado |
+| 9 | Indicadores, auditoría firmada, WORM, respaldos y despliegue segmentado | Implementado |
+| 10 | Registro seguro de cuentas (activación de graduados, invitaciones y bajas de personal) | Implementado |
 
 ## Módulo 1 – Controles y evidencia
 
@@ -199,4 +226,64 @@ Lectura del QR con la cámara: API nativa `BarcodeDetector` del navegador (sin l
 ### Pendientes conocidos del módulo 7
 
 - Réplica física separada del emisor (hoy: misma base con rol de solo lectura).
-- Mostrar la versión vigente cuando un certificado fue sustituido (módulo 8).
+
+## Módulo 8 – Corrección (sustitución) y revocación
+
+Según la matriz legal (sección 7): «Error legítimo de nombre o carrera: solicitud autenticada, respaldo de fuente, aprobación doble, nueva versión… Original preservado; consulta marca versión sustituida y muestra estado vigente».
+
+- **Corrección:** el graduado (u operador) solicita → el operador asignado la revisa contra el registro → un certificador distinto decide con MFA → se emite una **nueva versión** firmada; la anterior queda `SUSTITUIDA` (no se borra). Si es un título, el registro oficial vuelve a `PENDIENTE` (corrección nacional).
+- **Revocación:** el operador o un certificador la propone → **otro** certificador la aprueba con MFA → el documento queda `REVOCADO`: no se entrega y el verificador lo marca.
+
+| Control | Riesgo que mitiga | Implementación | Prueba (`test/cambios.e2e.spec.ts`) |
+|---|---|---|---|
+| Doble control: quien solicita o revisa no decide; decisión con MFA | Fraude interno (p. ej., cambiar la carrera antes de firmar) | `CambiosService.decidir` | «doble control: el certificador que propone…» |
+| Corrección de carrera solo si consta en el registro académico y cumple requisitos | Datos de origen manipulados | `aplicarCorreccion` | «exige que conste en el registro» |
+| Versionado sin borrado; la versión sustituida no se entrega | Pérdida de evidencia / uso de versiones erróneas | `SUSTITUIDO` + trigger de inmutabilidad | «v2 vigente y v1 sustituida» |
+| El verificador informa que existe una versión vigente (sin revelar su código) | Uso de una versión superada | `versionVigente` | idem |
+| Revocación: no se entrega y se verifica como `REVOCADO` | Documentos emitidos por error | `decidir` (REVOCACION) | «queda revocado y no se entrega» |
+| Roles: el graduado solo corrige; el certificador solo propone revocaciones; solo el operador asignado revisa | Abuso de atribuciones | `solicitar`, `revisar` | «Permisos y reglas» |
+| Validación del valor propuesto (solo letras y signos de nombre) | Inyección / XSS almacenado | `SolicitarCambioDto` | «valida el texto» |
+
+### Pendientes conocidos del módulo 8
+
+- ~~Revocación de la clave de firma desde la herramienta de TI~~: resuelto en el módulo 9 (`cripto.ts revocar-clave`).
+- Respaldo documental adjunto a la solicitud de corrección (hoy: motivo + verificación del operador contra el registro).
+
+## Módulo 9 – Indicadores, auditoría firmada, WORM, respaldos y despliegue
+
+| Control | Riesgo que mitiga | Implementación | Evidencia |
+|---|---|---|---|
+| Indicadores de la matriz (tiempos, rechazos, verificaciones) solo para el Certificador; el graduado ve quién accedió a su expediente | Opacidad / acceso indebido sin rastro | `ReportesService`, `GET reportes/indicadores`, `GET mis-accesos` | `test/reportes.e2e.spec.ts` |
+| La app se conecta con `certificados_rt` (sin dueño): no puede alterar la auditoría ni los certificados emitidos | Borrado de evidencias desde la app comprometida | Migración `rol_runtime` | «el rol de ejecución no puede…» |
+| Anclas de auditoría: el último hash de la cadena se firma en el HSM cada 10 min | Reescritura completa de la cadena por un administrador de BD | `AnclaAuditoriaService` | `cripto.ts anclar`, `auditoria.ts verificar` |
+| Repositorio WORM: Object Lock COMPLIANCE, 3650 días | Borrado o sobrescritura de certificados emitidos | `FileVaultService` (S3), `s3-init.ts` | Prueba WORM en `test/emision.e2e.spec.ts` (borrado y bypass → AccessDenied) |
+| Respaldos pull-only cifrados cada 60 min (RPO ≤ 1 h) y prueba de restauración | Ransomware / pérdida de datos | `respaldo/respaldo.js` | `restaurar-prueba`: 1,8 s, conteos coinciden salvo eventos posteriores al respaldo |
+| Agilidad criptográfica operable por TI (vigilar, probar, revocar, rotar, reevaluar) | Algoritmo o clave comprometidos | `scripts/cripto.ts` + endpoints del servicio criptográfico | Ejecución manual registrada en este README |
+| Segmentación por zonas, TLS 1.3 + HSTS, portal de verificación separado | Exposición de servicios internos / movimiento lateral | `docker-compose.yml`, `proxy/Caddyfile`, `frontend/src/middleware.ts` | TLS 1.2 rechazado; `verificar.localhost/login` → 404 |
+
+### Pendientes conocidos del módulo 9
+
+- Sustitutos de laboratorio sin validez legal: SoftHSM2 (no FIPS), CA y TSA propias, SeaweedFS como WORM, Mailpit.
+- Sin perfiles poscuánticos (ML-DSA/SLH-DSA): el HSM de laboratorio no los soporta; `vigilar` lo reporta.
+- El registro oficial (SNIESE) sigue siendo conciliación manual.
+
+## Módulo 10 – Registro seguro de cuentas
+
+Sin autorregistro libre y sin cuentas creadas por TI con contraseñas conocidas:
+
+- **Graduados – activación:** `/activar` → cédula + correo institucional. Solo si constan en el registro académico se envía un enlace de un solo uso (30 min) al correo institucional; el titular crea su contraseña y enrola MFA (sin MFA la cuenta no sirve).
+- **Personal – invitación:** un certificador invita (sección «Personal») con MFA; el invitado recibe un enlace de un solo uso (24 h). Altas y bajas de **certificador** quedan pendientes hasta que **otro** certificador las apruebe con MFA. La baja cierra todas las sesiones al instante.
+
+| Control | Riesgo que mitiga | Implementación | Prueba (`test/cuentas.e2e.spec.ts`) |
+|---|---|---|---|
+| Activación solo si cédula + correo constan en el registro académico | Cuentas falsas / suplantación | `CuentasService.solicitarActivacion` | «quien consta en el registro…», «conocer la cédula de otra persona no basta» |
+| Respuesta idéntica consten o no los datos; envío sin esperar al SMTP | Enumeración de graduados | `MENSAJE_ACTIVACION`, `enviarDirecto` sin `await` | «misma respuesta exista o no la persona» |
+| Enlace aleatorio de 256 bits, solo su hash en la BD, un solo uso, caducidad; uno nuevo invalida el anterior | Robo o reutilización del enlace | `TokenCuenta`, `updateMany … usadoAt: null` | «el enlace es de un solo uso, caduca…» |
+| El enlace viaja en el fragmento `#t=` y el correo no se guarda en la bandeja de salida | Fuga del enlace por registros del proxy o lectura de la BD | `enlace()`, `enviarDirecto` | «solo queda el hash… no se guarda en la bandeja» |
+| Una cuenta activa no puede «reactivarse» | Toma de cuenta cambiando la contraseña | Filtro `passwordHash = SIN_CONTRASENA` | «una cuenta ya activa no puede reactivarse» |
+| Tras crear la contraseña la sesión es previa a MFA | Cuenta usable sin segundo factor | `sessions.create({ mfaVerified: false })` | idem (401 hasta enrolar) |
+| Invitaciones y bajas con MFA de operación; solo CERTIFICADOR | Abuso de atribuciones | `CuentasController` (`@Roles('CERTIFICADOR')`) | «sin MFA válido no hay invitación…» |
+| Doble control para altas/bajas de certificador; nadie decide sobre sí mismo ni sobre lo que solicitó; siempre quedan ≥ 2 certificadores | Toma de control por un solo certificador | `decidir`, `desactivar` | «doble control: el alta…», «nadie se da de baja a sí mismo…» |
+| Límite de 5 peticiones/min en los endpoints públicos de cuenta | Fuerza bruta / enumeración masiva | `@Throttle(CUENTA_THROTTLE)` | — |
+
+En el laboratorio los correos llegan a Mailpit (http://127.0.0.1:8025).

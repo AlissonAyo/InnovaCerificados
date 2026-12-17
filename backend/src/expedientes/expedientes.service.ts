@@ -136,7 +136,7 @@ export class ExpedientesService {
           orderBy: { createdAt: 'asc' },
           select: {
             id: true, tipo: true, campo: true, valorAnterior: true, valorPropuesto: true, motivo: true, estado: true, notaRevision: true,
-            motivoDecision: true, createdAt: true, decididaAt: true, solicitante: { select: { fullName: true } },
+            motivoDecision: true, createdAt: true, decididaAt: true, solicitante: { select: { id: true, fullName: true } },
           },
         },
         constancia: { select: { id: true, codigoVerificacion: true, sha256: true, emitidaAt: true } },

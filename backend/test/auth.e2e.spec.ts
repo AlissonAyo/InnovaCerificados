@@ -201,7 +201,7 @@ describe('Auditoría protegida', () => {
   });
 
   it('la base de datos impide modificar o borrar eventos de auditoría', async () => {
-    await expect(prisma.$executeRawUnsafe(`UPDATE "AuditEvent" SET action = 'ALTERADO'`)).rejects.toThrow(/solo inserción/);
-    await expect(prisma.$executeRawUnsafe(`DELETE FROM "AuditEvent"`)).rejects.toThrow(/solo inserción/);
+    await expect(prisma.$executeRawUnsafe(`UPDATE "AuditEvent" SET action = 'ALTERADO'`)).rejects.toThrow(/solo inserción|permission denied/);
+    await expect(prisma.$executeRawUnsafe(`DELETE FROM "AuditEvent"`)).rejects.toThrow(/solo inserción|permission denied/);
   });
 });

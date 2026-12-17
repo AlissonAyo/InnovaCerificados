@@ -1,6 +1,8 @@
 'use client';
 
 import { DragEvent, FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { Camera, FileCheck2 } from 'lucide-react';
+import { Marca } from './Marca';
 import { HelpButton } from './tour/HelpButton';
 
 type Resultado =
@@ -17,6 +19,7 @@ interface Registro {
   codigoVerificacion: string;
   sha256: string;
   aviso: string | null;
+  versionVigente?: { version: number; fecha: string } | null;
 }
 
 interface Respuesta {
@@ -174,13 +177,15 @@ export function Verificador({ codigoInicial }: { codigoInicial?: string }) {
       <dt>Estado en el registro</dt><dd>{r.estado}</dd>
       <dt>Huella SHA-256</dt><dd className="mono">{r.sha256}</dd>
       {r.aviso && (<><dt>Importante</dt><dd>{r.aviso}</dd></>)}
+      {r.versionVigente && (<><dt>Versión vigente</dt><dd>Existe la versión {r.versionVigente.version}, emitida el {fmt(r.versionVigente.fecha)}. Solicítela al titular.</dd></>)}
     </dl>
   );
 
   return (
     <main className="verif-page">
       <header className="verif-head">
-        <div className="brand"><span className="brand-mark">E</span> Verificador oficial de documentos académicos</div>
+        <Marca detalle={false} />
+        <span className="verif-titulo"><FileCheck2 size={18} aria-hidden="true" /> Verificador oficial de documentos</span>
         <span className="spacer" />
         <HelpButton steps={TOUR} />
       </header>
@@ -196,7 +201,7 @@ export function Verificador({ codigoInicial }: { codigoInicial?: string }) {
               <label htmlFor="codigo" className="sr-only">Código de verificación</label>
               <input id="codigo" className="mono" placeholder="Código de 26 caracteres" maxLength={26} value={codigo} onChange={(e) => setCodigo(e.target.value.toUpperCase())} autoComplete="off" />
               <button type="submit" className="btn btn-primary" disabled={busy}>Consultar</button>
-              {puedeEscanear && !escaneando && <button type="button" className="btn btn-secondary" onClick={escanear}>📷 Escanear QR</button>}
+              {puedeEscanear && !escaneando && <button type="button" className="btn btn-secondary" onClick={escanear}><Camera size={16} aria-hidden="true" /> Escanear QR</button>}
             </form>
             {escaneando && (
               <div className="verif-camara">

@@ -6,13 +6,16 @@
     "build": "nest build",
     "start": "node dist/main.js",
     "start:dev": "nest start --watch",
-    "prisma:migrate": "prisma migrate dev",
-    "prisma:deploy": "prisma migrate deploy",
+    "prisma:migrate": "node scripts/prisma-owner.js migrate dev",
+    "prisma:deploy": "node scripts/prisma-owner.js migrate deploy",
     "seed": "ts-node prisma/seed.ts",
     "user:create": "ts-node scripts/create-user.ts",
     "test": "jest --runInBand",
     "cripto:politica": "ts-node scripts/politica-cripto.ts",
-    "db:rol-verificador": "ts-node scripts/rol-verificador.ts"
+    "db:roles": "ts-node scripts/roles-bd.ts",
+    "auditoria": "ts-node scripts/auditoria.ts",
+    "s3:init": "ts-node scripts/s3-init.ts",
+    "cripto": "ts-node scripts/cripto.ts"
   },
   "dependencies": {
     "@napi-rs/canvas": "0.1.100",
@@ -27,6 +30,7 @@
     "class-validator": "0.14.2",
     "cookie-parser": "1.4.7",
     "helmet": "8.1.0",
+    "minio": "8.0.6",
     "nodemailer": "10.6.2",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "5.7.284",

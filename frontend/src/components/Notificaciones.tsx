@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Bell } from 'lucide-react';
 import { apiGet, apiSend } from '@/lib/api';
 import { fmtFecha } from '@/lib/expedientes';
 
@@ -13,8 +14,8 @@ interface Notificacion {
   createdAt: string;
 }
 
-/** Campana de notificaciones de la barra superior (consulta cada 30 s). */
-export function Notificaciones() {
+/** Notificaciones en el menú lateral (consulta cada 30 s). */
+export function Notificaciones({ plegada = false }: { plegada?: boolean }) {
   const [data, setData] = useState<{ noLeidas: number; items: Notificacion[] } | null>(null);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -56,13 +57,16 @@ export function Notificaciones() {
     <div className="notif" ref={ref} data-tour="notificaciones">
       <button
         type="button"
-        className="btn btn-secondary notif-btn"
+        className="nav-link notif-btn"
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="true"
         aria-expanded={open}
         aria-label={`Notificaciones${n ? `: ${n} sin leer` : ''}`}
+        title={plegada ? 'Notificaciones' : undefined}
       >
-        🔔{n > 0 && <span className="notif-count">{n > 9 ? '9+' : n}</span>}
+        <Bell aria-hidden="true" />
+        <span className="nav-text">Notificaciones</span>
+        {n > 0 && <span className="notif-count">{n > 9 ? '9+' : n}</span>}
       </button>
       {open && (
         <div className="notif-panel" role="dialog" aria-label="Notificaciones" onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}>

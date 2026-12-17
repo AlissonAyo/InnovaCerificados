@@ -56,7 +56,7 @@ export class NotificacionesService implements OnModuleInit, OnModuleDestroy {
           asunto: `${aviso.titulo}${aviso.codigo ? ` (${aviso.codigo})` : ''}`,
           texto:
             `${aviso.titulo}.\n\nTiene una novedad en el sistema de certificados${aviso.codigo ? ` sobre el trámite ${aviso.codigo}` : ''}.\n` +
-            `Ingrese al portal con su usuario y su segundo factor (MFA) para ver el detalle:\n${this.config.publicVerifyBase}/login\n\n` +
+            `Ingrese al portal con su usuario y su segundo factor (MFA) para ver el detalle:\n${this.config.publicPortalBase}/login\n\n` +
             'Por seguridad, este correo no incluye documentos ni datos académicos. Si no reconoce este aviso, ignórelo.',
         })),
       });
@@ -92,6 +92,21 @@ export class NotificacionesService implements OnModuleInit, OnModuleDestroy {
   async marcarTodas(userId: string) {
     await this.prisma.notificacion.updateMany({ where: { userId, leidaAt: null }, data: { leidaAt: new Date() } });
     return { ok: true };
+  }
+
+  /**
+   * Correo con un enlace secreto (activación o invitación): se envía directo y NO se guarda en la
+   * bandeja de salida, para que el enlace no quede legible en la base de datos. Sin reintentos:
+   * si falla, el titular puede pedir otro enlace.
+   */
+  async enviarDirecto(para: string, asunto: string, texto: string): Promise<boolean> {
+    try {
+      await this.transport.sendMail({ from: this.config.mailFrom, to: para, subject: asunto, text: texto });
+      return true;
+    } catch (e) {
+      this.log.warn(`No se pudo enviar el correo de cuenta: ${(e as Error).message}`);
+      return false;
+    }
   }
 
   /** Envía la bandeja de salida con reintentos (fallos del SMTP no bloquean el trámite). */

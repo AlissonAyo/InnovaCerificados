@@ -1,7 +1,9 @@
 // Modelo de datos. Módulo 1: autenticación, MFA, roles, sesiones y auditoría protegida.
 
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  // Windows (desarrollo) y Linux Debian 12 (contenedores).
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
 }
 
 datasource db {
@@ -31,25 +33,33 @@ model User {
   failedAttempts Int       @default(0)
   lockedUntil    DateTime?
   active         Boolean   @default(true)
+  /// Cédula del graduado (registro académico institucional); el personal no la necesita.
+  cedula         String?   @unique
+  /// Momento en que el titular creó su contraseña (activación o invitación). null = cuenta pendiente.
+  activadoAt     DateTime?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
-  sessions            Session[]
-  expedientes         Expediente[]          @relation("ExpedienteGraduado")
-  asignados           Expediente[]          @relation("ExpedienteOperador")
-  documentosSubidos   Documento[]
-  vistasDocumento     DocumentoVista[]
-  historialAcciones   ExpedienteHistorial[]
-  registrosAcademicos RegistroAcademico[]
-  observacionesAutor  Observacion[]         @relation("ObservacionAutor")
-  Aprobacion          Aprobacion[]
-  Notificacion        Notificacion[]
-  RegistroOficial     RegistroOficial[]
-  EnlaceDescarga      EnlaceDescarga[]
-  Descarga            Descarga[]
-  cambiosSolicitados  SolicitudCambio[]     @relation("CambioSolicitante")
-  cambiosRevisados    SolicitudCambio[]     @relation("CambioRevisor")
-  cambiosDecididos    SolicitudCambio[]     @relation("CambioCertificador")
+  sessions               Session[]
+  expedientes            Expediente[]          @relation("ExpedienteGraduado")
+  asignados              Expediente[]          @relation("ExpedienteOperador")
+  documentosSubidos      Documento[]
+  vistasDocumento        DocumentoVista[]
+  historialAcciones      ExpedienteHistorial[]
+  registrosAcademicos    RegistroAcademico[]
+  observacionesAutor     Observacion[]         @relation("ObservacionAutor")
+  Aprobacion             Aprobacion[]
+  Notificacion           Notificacion[]
+  RegistroOficial        RegistroOficial[]
+  EnlaceDescarga         EnlaceDescarga[]
+  Descarga               Descarga[]
+  cambiosSolicitados     SolicitudCambio[]     @relation("CambioSolicitante")
+  cambiosRevisados       SolicitudCambio[]     @relation("CambioRevisor")
+  cambiosDecididos       SolicitudCambio[]     @relation("CambioCertificador")
+  tokensCuenta           TokenCuenta[]
+  movimientosSolicitados MovimientoPersonal[]  @relation("MovimientoSolicitante")
+  movimientosAprobados   MovimientoPersonal[]  @relation("MovimientoAprobador")
+  movimientosSobre       MovimientoPersonal[]  @relation("MovimientoUsuario")
 
   @@index([role])
 }
@@ -548,4 +558,75 @@ model SolicitudCambio {
   createdAt      DateTime              @default(now())
 
   @@index([expedienteId, estado])
+}
+
+// ---------------- Auditoría firmada (registro firmado del diagrama) ----------------
+
+/// Ancla periódica: el último hash de la cadena de auditoría firmado con la clave del HSM.
+/// Si alguien con acceso a la base reescribiera la cadena completa, las anclas firmadas lo delatan.
+model AnclaAuditoria {
+  id               String   @id @default(uuid()) @db.Uuid
+  hastaSeq         BigInt   @unique
+  hash             String
+  firma            String
+  certificadoPem   String
+  certificadoSerie String
+  perfil           String
+  at               DateTime @default(now())
+}
+
+/// Enlace de un solo uso para que el titular cree su contraseña (activación de graduado o invitación
+/// de personal). Solo se guarda el hash SHA-256 del token; el token viaja únicamente en el correo.
+enum TipoTokenCuenta {
+  ACTIVACION
+  INVITACION
+}
+
+model TokenCuenta {
+  id        String          @id @default(uuid()) @db.Uuid
+  tipo      TipoTokenCuenta
+  tokenHash String          @unique
+  userId    String          @db.Uuid
+  user      User            @relation(fields: [userId], references: [id])
+  expiresAt DateTime
+  usadoAt   DateTime?
+  createdAt DateTime        @default(now())
+
+  @@index([userId])
+}
+
+/// Alta o baja de personal (operador o certificador). Las altas y bajas de CERTIFICADOR requieren
+/// la aprobación de otro certificador distinto (doble control); todas exigen MFA de operación.
+enum TipoMovimientoPersonal {
+  ALTA
+  BAJA
+}
+
+enum EstadoMovimientoPersonal {
+  PENDIENTE_APROBACION
+  APLICADO
+  RECHAZADO
+}
+
+model MovimientoPersonal {
+  id                 String                   @id @default(uuid()) @db.Uuid
+  tipo               TipoMovimientoPersonal
+  role               Role
+  email              String
+  fullName           String
+  motivo             String
+  estado             EstadoMovimientoPersonal
+  userId             String?                  @db.Uuid
+  user               User?                    @relation("MovimientoUsuario", fields: [userId], references: [id])
+  solicitanteId      String                   @db.Uuid
+  solicitante        User                     @relation("MovimientoSolicitante", fields: [solicitanteId], references: [id])
+  aprobadorId        String?                  @db.Uuid
+  aprobador          User?                    @relation("MovimientoAprobador", fields: [aprobadorId], references: [id])
+  mfaStepSolicitante BigInt
+  mfaStepAprobador   BigInt?
+  motivoRechazo      String?
+  createdAt          DateTime                 @default(now())
+  decididoAt         DateTime?
+
+  @@index([estado])
 }

@@ -62,7 +62,7 @@ class Handler(BaseHTTPRequestHandler):
                 perfiles = []
                 for p in PERFILES.values():
                     ok, motivo = firma.estado_perfil(p.codigo)
-                    perfiles.append({'codigo': p.codigo, 'descripcion': p.descripcion, 'operativo': ok, 'motivo': motivo,
+                    perfiles.append({'codigo': p.codigo, 'descripcion': p.descripcion, 'operativo': ok, 'motivo': motivo, 'generacion': hsm.generacion(p),
                                      'certificado': pki.info_cert(pki.cert_firma(p)),
                                      'clavePrivada': hsm.atributos_clave_privada(p)})
                 return self._json(200, {'ok': True, 'perfiles': perfiles, 'ca': pki.info_cert(pki.cert_ca())})
@@ -87,6 +87,34 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(409, {'error': str(e)})
                 r['pdfBase64'] = base64.b64encode(r.pop('pdf')).decode()
                 return self._json(200, r)
+            if self.path == '/firmar-hash':
+                req = json.loads(self._body())
+                try:
+                    return self._json(200, firma.firmar_hash(req['perfil'], req['hashHex']))
+                except firma.PerfilNoOperativo as e:
+                    return self._json(409, {'error': str(e)})
+            if self.path == '/perfiles/probar':
+                req = json.loads(self._body())
+                try:
+                    return self._json(200, firma.probar_perfil(req['perfil']))
+                except firma.PerfilNoOperativo as e:
+                    return self._json(409, {'error': str(e)})
+            if self.path == '/claves/revocar':
+                req = json.loads(self._body())
+                perfil = PERFILES[req['perfil']]
+                serie = pki.revocar(pki.cert_firma(perfil))
+                print(f'Clave revocada: {perfil.codigo} serie {serie} motivo={req.get("motivo", "")[:200]}')
+                return self._json(200, {'perfil': perfil.codigo, 'certificadoRevocado': serie})
+            if self.path == '/claves/rotar':
+                req = json.loads(self._body())
+                perfil = PERFILES[req['perfil']]
+                anterior = pki.cert_firma(perfil)
+                label = hsm.rotar(perfil)
+                nuevo = pki.emitir_cert_firma(perfil)
+                return self._json(200, {
+                    'perfil': perfil.codigo, 'generacion': hsm.generacion(perfil), 'etiquetaHsm': label,
+                    'certificadoAnterior': format(anterior.serial_number, 'x'), 'certificadoNuevo': pki.info_cert(nuevo),
+                })
             if self.path == '/verificar':
                 req = json.loads(self._body())
                 return self._json(200, firma.verificar(base64.b64decode(req['pdfBase64'])))

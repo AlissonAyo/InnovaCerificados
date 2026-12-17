@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { AnclaAuditoriaService } from './audit/ancla.service';
 import { AuditModule } from './audit/audit.service';
 import { AuthController } from './auth/auth.controller';
 import { AuthService } from './auth/auth.service';
@@ -25,7 +26,11 @@ import { EntregaService } from './entrega/entrega.service';
 import { NotificacionesService } from './notificaciones/notificaciones.service';
 import { PrismaModule } from './prisma/prisma.service';
 import { CambiosController } from './cambios/cambios.controller';
+import { ReportesController } from './reportes/reportes.controller';
+import { ReportesService } from './reportes/reportes.service';
 import { CambiosService } from './cambios/cambios.service';
+import { CuentasController } from './cuentas/cuentas.controller';
+import { CuentasService } from './cuentas/cuentas.service';
 import { VerificacionController } from './verificacion/verificacion.controller';
 import { VerificacionService } from './verificacion/verificacion.service';
 
@@ -36,7 +41,7 @@ import { VerificacionService } from './verificacion/verificacion.service';
     PrismaModule,
     AuditModule,
   ],
-  controllers: [AuthController, ExpedientesController, RevisionController, AprobacionController, EntregaController, VerificacionController, CambiosController],
+  controllers: [AuthController, ExpedientesController, RevisionController, AprobacionController, EntregaController, VerificacionController, CambiosController, ReportesController, CuentasController],
   providers: [
     { provide: APP_CONFIG, useFactory: () => loadConfig() },
     SessionService,
@@ -50,6 +55,9 @@ import { VerificacionService } from './verificacion/verificacion.service';
     NotificacionesService,
     VerificacionService,
     CambiosService,
+    CuentasService,
+    ReportesService,
+    AnclaAuditoriaService,
     // Puerto criptográfico: cambiar de proveedor es cambiar esta línea (agilidad criptográfica).
     { provide: FIRMA_PROVIDER, useClass: CryptoServiceProvider },
     DocumentosService,

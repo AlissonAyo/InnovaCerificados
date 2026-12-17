@@ -1,0 +1,22 @@
+# Proxy inverso (Zona 2): único punto expuesto. TLS 1.3 con certificados de la CA local de Caddy
+# (laboratorio; en producción, certificados de una CA pública) y HSTS.
+(seguridad) {
+	tls internal {
+		protocols tls1.3
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		-Server
+	}
+}
+
+certificados.localhost {
+	import seguridad
+	reverse_proxy portal-web:3000
+}
+
+verificar.localhost {
+	import seguridad
+	reverse_proxy portal-qr:3000
+}

@@ -260,7 +260,7 @@ export class EntregaService implements OnModuleInit, OnModuleDestroy {
       const f = v.firmas?.[0];
       if (!v.valido || !f?.selloTiempo) throw new Error('La firma de la constancia no superó la verificación');
       const sha256 = createHash('sha256').update(firmado.pdf).digest('hex');
-      const storageKey = await this.vault.put(firmado.pdf);
+      const storageKey = await this.vault.put(firmado.pdf, 'emitidos');
       await this.prisma.$transaction(async (tx) => {
         const k = await tx.constancia.create({
           data: { expedienteId, codigoVerificacion, sha256, tamano: firmado.pdf.length, storageKey, perfil: firmado.perfil, certificadoSerie: firmado.certificado.serie, selloTiempo: new Date(f.selloTiempo!.fecha) },

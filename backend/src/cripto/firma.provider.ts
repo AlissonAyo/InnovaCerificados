@@ -41,10 +41,19 @@ export interface ResultadoVerificacion {
   }[];
 }
 
+export interface FirmaHash {
+  firmaBase64: string;
+  certificadoPem: string;
+  certificadoSerie: string;
+  perfil: string;
+}
+
 export interface FirmaProvider {
   estadoPerfil(codigo: string): Promise<EstadoPerfil>;
   firmar(perfil: string, pdf: Buffer, razon: string, ubicacion: string): Promise<ResultadoFirma>;
   verificar(pdf: Buffer): Promise<ResultadoVerificacion>;
+  /** Firma un SHA-256 con la clave del perfil (anclas de auditoría). */
+  firmarHash(perfil: string, hashHex: string): Promise<FirmaHash>;
 }
 
 export const FIRMA_PROVIDER = Symbol('FIRMA_PROVIDER');
@@ -90,6 +99,24 @@ export class CryptoServiceProvider implements FirmaProvider {
     if (status !== 200) throw new ServiceUnavailableException(`Error del servicio criptográfico (${status})`);
     const { pdfBase64, ...rest } = json;
     return { ...rest, pdf: Buffer.from(pdfBase64, 'base64') };
+  }
+
+  async firmarHash(perfil: string, hashHex: string): Promise<FirmaHash> {
+    const { status, json } = await this.call<FirmaHash & { error?: string }>('POST', '/firmar-hash', { perfil, hashHex }, 15_000);
+    if (status === 409) throw new PerfilNoOperativoError(json.error ?? 'Perfil no operativo');
+    if (status !== 200) throw new ServiceUnavailableException(`Error del servicio criptográfico (${status})`);
+    return json;
+  }
+
+  /** Operaciones de TI (comandos): no las usa la aplicación web. */
+  async operacion<T>(path: string, body: unknown, timeoutMs = 120_000): Promise<{ status: number; json: T }> {
+    return this.call<T>('POST', path, body, timeoutMs);
+  }
+
+  async salud<T>(): Promise<T> {
+    const { status, json } = await this.call<T>('GET', '/salud', undefined, 10_000);
+    if (status !== 200) throw new ServiceUnavailableException('Servicio criptográfico no disponible');
+    return json;
   }
 
   async verificar(pdf: Buffer): Promise<ResultadoVerificacion> {

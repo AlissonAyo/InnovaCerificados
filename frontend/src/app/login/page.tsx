@@ -1,7 +1,9 @@
 'use client';
 
 import { FormEvent, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { Acceso } from '@/components/Acceso';
 import { HelpButton } from '@/components/tour/HelpButton';
 import { apiSend, setCsrfToken } from '@/lib/api';
 import { useSession } from '@/lib/session';
@@ -38,14 +40,11 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="auth-page">
+    <Acceso>
       <div className="auth-card">
         <div className="auth-head">
           <div>
-            <div className="brand">
-              <span className="brand-mark">E</span> Certificados ESPE
-            </div>
-            <h1 style={{ fontSize: 20, marginTop: 14 }}>Iniciar sesión con MFA</h1>
+            <h1 className="acceso-titulo">Iniciar sesión con MFA</h1>
             <p>Paso 1 de 2: contraseña</p>
           </div>
           <HelpButton steps={TOUR} />
@@ -68,7 +67,10 @@ export default function LoginPage() {
             {busy ? 'Verificando…' : 'Continuar'}
           </button>
         </form>
+        <p className="hint" style={{ marginTop: 16 }}>
+          ¿Graduado sin cuenta? <Link href="/activar">Activar mi cuenta</Link> con su cédula y su correo institucional.
+        </p>
       </div>
-    </main>
+    </Acceso>
   );
 }

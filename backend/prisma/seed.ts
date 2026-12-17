@@ -2,13 +2,17 @@
 // Cada usuario enrola su MFA en el primer ingreso.
 import { PrismaClient, Role } from '@prisma/client';
 import { hashPassword, passwordPolicyError } from '../src/auth/password';
+import { SIN_CONTRASENA } from '../src/cuentas/cuentas.service';
 
 const prisma = new PrismaClient();
 
-const USERS: { email: string; fullName: string; role: Role }[] = [
-  { email: 'graduado.demo@lab.espe.test', fullName: 'Ana Graduada (sintético)', role: 'GRADUADO' },
+// Cuentas iniciales de la instalación. Dos certificadores: el doble control de altas y bajas de
+// certificadores exige siempre a otro certificador distinto.
+const USERS: { email: string; fullName: string; role: Role; cedula?: string }[] = [
+  { email: 'graduado.demo@lab.espe.test', fullName: 'Ana Graduada (sintético)', role: 'GRADUADO', cedula: '1700000001' },
   { email: 'operador.demo@lab.espe.test', fullName: 'Luis Operador (sintético)', role: 'OPERADOR' },
   { email: 'certificador.demo@lab.espe.test', fullName: 'Marta Certificadora (sintético)', role: 'CERTIFICADOR' },
+  { email: 'certificador2.demo@lab.espe.test', fullName: 'Pedro Certificador (sintético)', role: 'CERTIFICADOR' },
 ];
 
 async function main() {
@@ -17,7 +21,7 @@ async function main() {
   if (policy) throw new Error(`SEED_PASSWORD no válido: ${policy}`);
   const passwordHash = await hashPassword(password);
   for (const u of USERS) {
-    await prisma.user.upsert({ where: { email: u.email }, update: {}, create: { ...u, passwordHash } });
+    await prisma.user.upsert({ where: { email: u.email }, update: u.cedula ? { cedula: u.cedula } : {}, create: { ...u, passwordHash, activadoAt: new Date() } });
     console.log(`Usuario sintético listo: ${u.email} (${u.role})`);
   }
   // Registro académico SINTÉTICO (sustituto de laboratorio del sistema académico institucional).
@@ -36,6 +40,21 @@ async function main() {
     });
   }
   console.log('Registros académicos sintéticos listos para graduado.demo');
+
+  // Graduada que consta en el registro académico pero todavía NO activó su cuenta (sin contraseña):
+  // la activa ella misma con su cédula y su correo institucional.
+  const pendiente = await prisma.user.upsert({
+    where: { email: 'carla.pendiente@lab.espe.test' },
+    update: {},
+    create: { email: 'carla.pendiente@lab.espe.test', fullName: 'Carla Pendiente (sintético)', role: 'GRADUADO', cedula: '1700000002', passwordHash: SIN_CONTRASENA },
+  });
+  const regCarla = { carrera: 'Ingeniería en Tecnologías de la Información', creditosAprobados: 140, creditosRequeridos: 140, practicasCompletas: true, vinculacionCompleta: true, idiomaInterno: true, sinObligaciones: true, fechaActa: new Date('2026-12-01') };
+  await prisma.registroAcademico.upsert({
+    where: { userId_carrera: { userId: pendiente.id, carrera: regCarla.carrera } },
+    update: regCarla,
+    create: { ...regCarla, userId: pendiente.id },
+  });
+  console.log('Graduada pendiente de activación lista: carla.pendiente@lab.espe.test (cédula 1700000002)');
 }
 
 main()

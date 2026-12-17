@@ -136,7 +136,8 @@ export class EmisionService implements OnModuleInit, OnModuleDestroy {
       const f = v.firmas?.[0];
       if (!v.valido || !f?.selloTiempo) throw new Error('La firma recién generada no superó la verificación');
 
-      const storageKey = await this.vault.put(firmado.pdf);
+      // Repositorio WORM: el PDF firmado no se puede borrar ni sobrescribir durante la retención.
+      const storageKey = await this.vault.put(firmado.pdf, 'emitidos');
       await this.prisma.$transaction(async (tx) => {
         // Nueva versión por corrección: la anterior queda SUSTITUIDA (se conserva, no se borra).
         await tx.certificado.updateMany({ where: { expedienteId, estado: 'VIGENTE' }, data: { estado: 'SUSTITUIDO' } });

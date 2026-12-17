@@ -81,13 +81,7 @@ def inicializar():
                              data_encipherment=False, key_agreement=False, key_cert_sign=False, crl_sign=False,
                              encipher_only=False, decipher_only=False)
     for perfil in PERFILES.values():
-        path = PKI / f'{perfil.key_label}.crt'
-        if path.exists():
-            continue
-        publica = hsm.clave_publica(perfil)
-        cert = _emitir(_nombre(f'Firma institucional de pruebas ({perfil.codigo})'), publica, ca_cert, ca_key, 730,
-                       [(x509.BasicConstraints(ca=False, path_length=None), True), (firma_ku, True)])
-        path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+        emitir_cert_firma(perfil)
 
     tsa_crt = PKI / 'tsa.crt'
     if not tsa_crt.exists():
@@ -104,6 +98,33 @@ def inicializar():
     if not (PKI / 'revocados.txt').exists():
         (PKI / 'revocados.txt').write_text('')
     generar_crl()
+
+
+def emitir_cert_firma(perfil):
+    """Certificado de la generación activa de la clave del perfil (idempotente)."""
+    label = hsm.etiqueta(perfil)
+    path = PKI / f'{label}.crt'
+    if path.exists():
+        return _cert(path)
+    ca_cert, ca_key = _cert(PKI / 'ca.crt'), _cargar_clave(PKI / 'ca.key')
+    firma_ku = x509.KeyUsage(digital_signature=True, content_commitment=True, key_encipherment=False,
+                             data_encipherment=False, key_agreement=False, key_cert_sign=False, crl_sign=False,
+                             encipher_only=False, decipher_only=False)
+    gen = hsm.generacion(perfil)
+    cert = _emitir(_nombre(f'Firma institucional de pruebas ({perfil.codigo}, generación {gen})'), hsm.clave_publica(perfil, label),
+                   ca_cert, ca_key, 730, [(x509.BasicConstraints(ca=False, path_length=None), True), (firma_ku, True)])
+    path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    return cert
+
+
+def revocar(cert):
+    """Agrega el certificado a la CRL de la CA de pruebas."""
+    serie = format(cert.serial_number, 'x')
+    actuales = (PKI / 'revocados.txt').read_text().split()
+    if serie not in actuales:
+        (PKI / 'revocados.txt').write_text('\n'.join(actuales + [serie]) + '\n')
+    generar_crl()
+    return serie
 
 
 def generar_crl():
@@ -128,7 +149,7 @@ def cert_ca():
 
 
 def cert_firma(perfil):
-    return _cert(PKI / f'{perfil.key_label}.crt')
+    return _cert(PKI / f'{hsm.etiqueta(perfil)}.crt')
 
 
 def info_cert(cert):

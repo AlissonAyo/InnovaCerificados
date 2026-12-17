@@ -127,8 +127,12 @@ describe('Emisión y firma', () => {
   it('las evidencias del certificado son inmutables en la base de datos', async () => {
     const { expId } = await aprobado();
     const c = await emitir(expId);
-    await expect(prisma.$executeRawUnsafe(`UPDATE "Certificado" SET sha256 = 'x' WHERE id = '${c.id}'`)).rejects.toThrow(/inmutables/);
-    await expect(prisma.$executeRawUnsafe(`DELETE FROM "Certificado" WHERE id = '${c.id}'`)).rejects.toThrow(/borrar/);
+    await expect(prisma.$executeRawUnsafe(`UPDATE "Certificado" SET sha256 = 'x' WHERE id = '${c.id}'`)).rejects.toThrow(/inmutables|permission denied/);
+    await expect(prisma.$executeRawUnsafe(`DELETE FROM "Certificado" WHERE id = '${c.id}'`)).rejects.toThrow(/borrar|permission denied/);
+    // Repositorio WORM: el PDF firmado no se puede borrar del almacenamiento (Object Lock COMPLIANCE).
+    expect(c.storageKey.startsWith('emitidos/')).toBe(true);
+    await expect(vault.intentarBorrar(c.storageKey)).rejects.toThrow(/AccessDenied|Access Denied|retention|locked/i);
+    expect((await vault.get(c.storageKey)).length).toBe(c.tamano);
     // Solo el estado puede cambiar (revocación o sustitución, módulos posteriores).
     await prisma.certificado.update({ where: { id: c.id }, data: { estado: 'VIGENTE' } });
   });

@@ -3,6 +3,7 @@
 Las claves privadas de firma se generan DENTRO del token como no extraíbles y sensibles:
 ningún proceso puede leerlas, solo pedir firmas. En producción se usa un HSM certificado (FIPS 140-3).
 """
+import json
 import os
 import subprocess
 import threading
@@ -29,6 +30,35 @@ def _pin() -> str:
     return pin
 
 
+GENERACIONES = DATA / 'pki' / 'generaciones.json'
+
+
+def _generaciones():
+    return json.loads(GENERACIONES.read_text()) if GENERACIONES.exists() else {}
+
+
+def generacion(perfil) -> int:
+    return _generaciones().get(perfil.codigo, 1)
+
+
+def etiqueta(perfil, gen=None) -> str:
+    """Etiqueta de la clave en el HSM para una generación (la 1 conserva la etiqueta original)."""
+    n = gen or generacion(perfil)
+    return perfil.key_label if n == 1 else f'{perfil.key_label}-g{n}'
+
+
+def rotar(perfil) -> str:
+    """Genera una clave NUEVA en el HSM (no extraíble) y la deja como generación activa."""
+    nueva = generacion(perfil) + 1
+    with _lock, sesion() as s:
+        _generar(s, perfil, etiqueta(perfil, nueva))
+    g = _generaciones()
+    g[perfil.codigo] = nueva
+    GENERACIONES.parent.mkdir(parents=True, exist_ok=True)
+    GENERACIONES.write_text(json.dumps(g))
+    return etiqueta(perfil, nueva)
+
+
 def inicializar():
     """Crea el token y las claves de los perfiles si no existen (idempotente)."""
     tokens = DATA / 'softhsm-tokens'
@@ -48,8 +78,8 @@ def inicializar():
         lib.reinitialize()
     with sesion() as s:
         for perfil in PERFILES.values():
-            if _buscar(s, ObjectClass.PRIVATE_KEY, perfil.key_label) is None:
-                _generar(s, perfil)
+            if _buscar(s, ObjectClass.PRIVATE_KEY, etiqueta(perfil)) is None:
+                _generar(s, perfil, etiqueta(perfil))
 
 
 def sesion():
@@ -62,22 +92,22 @@ def _buscar(s, cls, label):
     return objs[0] if objs else None
 
 
-def _generar(s, perfil):
+def _generar(s, perfil, label):
     privado = {Attribute.SENSITIVE: True, Attribute.EXTRACTABLE: False, Attribute.SIGN: True, Attribute.TOKEN: True}
     publico = {Attribute.VERIFY: True, Attribute.TOKEN: True}
     if perfil.algoritmo == 'RSA':
-        s.generate_keypair(KeyType.RSA, perfil.parametro, label=perfil.key_label, store=True,
+        s.generate_keypair(KeyType.RSA, perfil.parametro, label=label, store=True,
                            public_template=publico, private_template=privado)
     else:
         params = s.create_domain_parameters(
             KeyType.EC, {Attribute.EC_PARAMS: encode_named_curve_parameters(perfil.parametro)}, local=True)
-        params.generate_keypair(label=perfil.key_label, store=True, public_template=publico, private_template=privado)
+        params.generate_keypair(label=label, store=True, public_template=publico, private_template=privado)
 
 
-def clave_publica(perfil):
+def clave_publica(perfil, label=None):
     """Clave pública del perfil (la privada nunca sale del token)."""
     with _lock, sesion() as s:
-        pub = _buscar(s, ObjectClass.PUBLIC_KEY, perfil.key_label)
+        pub = _buscar(s, ObjectClass.PUBLIC_KEY, label or etiqueta(perfil))
         if pub is None:
             return None
         if perfil.algoritmo == 'RSA':
@@ -90,7 +120,7 @@ def clave_publica(perfil):
 def atributos_clave_privada(perfil):
     """Evidencia de que la clave privada es no extraíble y sensible."""
     with _lock, sesion() as s:
-        priv = _buscar(s, ObjectClass.PRIVATE_KEY, perfil.key_label)
+        priv = _buscar(s, ObjectClass.PRIVATE_KEY, etiqueta(perfil))
         if priv is None:
             return None
         return {'extraible': bool(priv[Attribute.EXTRACTABLE]), 'sensible': bool(priv[Attribute.SENSITIVE])}

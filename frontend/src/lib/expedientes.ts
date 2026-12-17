@@ -97,6 +97,21 @@ export interface CertificadoInfo {
   emitidoAt: string;
 }
 
+export interface SolicitudCambio {
+  id: string;
+  tipo: 'CORRECCION' | 'REVOCACION';
+  campo: 'NOMBRE' | 'CARRERA' | null;
+  valorAnterior: string | null;
+  valorPropuesto: string | null;
+  motivo: string;
+  estado: 'SOLICITADA' | 'REVISADA' | 'APROBADA' | 'RECHAZADA';
+  notaRevision: string | null;
+  motivoDecision: string | null;
+  createdAt: string;
+  decididaAt: string | null;
+  solicitante: { id: string; fullName: string };
+}
+
 export interface ExpedienteDetalle {
   id: string;
   codigo: string;
@@ -113,6 +128,7 @@ export interface ExpedienteDetalle {
   observaciones: Observacion[];
   validacion: { at: string; aprobada: boolean; resultados: ResultadoRegla[] } | null;
   certificados: CertificadoInfo[];
+  cambios: SolicitudCambio[];
   constancia: { id: string; codigoVerificacion: string; sha256: string; emitidaAt: string } | null;
   registroOficial: { estado: 'PENDIENTE' | 'CONFIRMADO'; numeroRegistro: string | null; remitidoAt: string; confirmadoAt: string | null } | null;
   aprobaciones: { decision: 'APROBADO' | 'DEVUELTO'; motivo: string | null; at: string; certificador: { fullName: string } }[];

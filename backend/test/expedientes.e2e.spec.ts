@@ -1,8 +1,7 @@
 // Módulo 2: expedientes, carga de documentos y visor seguro. Requiere PostgreSQL y ClamAV (docker compose).
 import { INestApplication } from '@nestjs/common';
-import { readFile } from 'fs/promises';
-import { join, resolve } from 'path';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { FileVaultService } from '../src/documentos/file-vault.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { Client, createApp, loggedIn } from './helpers';
 
@@ -90,7 +89,7 @@ describe('Carga de documentos', () => {
     expect(r.status).toBe(201);
     expect(r.body.sha256).toMatch(/^[0-9a-f]{64}$/);
     const doc = await prisma.documento.findUniqueOrThrow({ where: { id: r.body.id } });
-    const raw = await readFile(join(resolve(process.env.STORAGE_DIR ?? 'storage'), 'documentos', `${doc.storageKey}.bin`));
+    const raw = await app.get(FileVaultService).crudo(doc.storageKey);
     expect(raw.includes(Buffer.from('%PDF'))).toBe(false);
     const d = await g.c.get(`/api/expedientes/${id}`);
     expect(JSON.stringify(d.body)).not.toContain(doc.storageKey);

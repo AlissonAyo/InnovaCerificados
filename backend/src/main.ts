@@ -10,8 +10,9 @@ import { loadConfig } from './config';
 /** Configuración de seguridad común a la app real y a las pruebas e2e. */
 export function configureApp(app: INestApplication) {
   const express = app as NestExpressApplication;
-  // El frontend actúa como proxy en loopback: se confía solo en ese salto para obtener la IP real.
-  express.set('trust proxy', 'loopback');
+  // Se confía solo en los saltos de proxy conocidos para obtener la IP real del cliente:
+  // en local, el frontend en loopback; en contenedores, Caddy y los portales en redes privadas.
+  express.set('trust proxy', process.env.TRUST_PROXY ?? 'loopback');
   express.disable('x-powered-by');
   app.use(helmet());
   app.use(cookieParser());
@@ -31,7 +32,8 @@ async function bootstrap() {
     );
     SwaggerModule.setup('api/docs', app, doc);
   }
-  await app.listen(config.port, '127.0.0.1');
+  // En local solo loopback; en contenedores (HOST=0.0.0.0) la red Docker de la zona restringe el acceso.
+  await app.listen(config.port, process.env.HOST ?? '127.0.0.1');
 }
 
 if (require.main === module) {

@@ -155,7 +155,7 @@ describe('Constancia digital de recepción', () => {
     const r = await bajar(g.c, enlace.body.url);
     expect(createHash('sha256').update(r.body as Buffer).digest('hex')).toBe(k.sha256);
     expect((await firma.verificar(r.body as Buffer)).valido).toBe(true);
-    await expect(prisma.$executeRawUnsafe(`UPDATE "Constancia" SET sha256 = 'x' WHERE id = '${k.id}'`)).rejects.toThrow(/inmutables/);
+    await expect(prisma.$executeRawUnsafe(`UPDATE "Constancia" SET sha256 = 'x' WHERE id = '${k.id}'`)).rejects.toThrow(/inmutables|permission denied/);
   });
 });
 

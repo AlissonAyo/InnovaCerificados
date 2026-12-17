@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Lock } from 'lucide-react';
 import { ApiError, apiBeacon, apiBlob, apiSend } from '@/lib/api';
 import { HelpButton } from './tour/HelpButton';
 
@@ -125,7 +126,7 @@ export function SecureViewer({ documentoId, titulo, onClose }: { documentoId: st
           </button>
         </header>
         <p className="viewer-notice" data-tour="viewer-notice">
-          🔒 Vista protegida sin descarga. Su identidad queda impresa en cada página y la consulta se registra en auditoría.
+          <Lock size={14} aria-hidden="true" /> Vista protegida sin descarga. Su identidad queda impresa en cada página y la consulta se registra en auditoría.
         </p>
         <div className="viewer-stage">
           {error && (

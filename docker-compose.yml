@@ -1,32 +1,135 @@
-# Entorno de desarrollo/laboratorio. Ver README para la correspondencia con el diagrama de red V3.
-services:
-  db:
-    image: postgres:16.4-alpine
-    container_name: certificados-db
-    environment:
-      POSTGRES_DB: certificados
-      POSTGRES_USER: certificados_app
-      POSTGRES_PASSWORD: ${DB_PASSWORD:?Definir DB_PASSWORD en .env}
-    ports:
-      - "127.0.0.1:55432:5432"
-    volumes:
-      - db-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U certificados_app -d certificados"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
+# Despliegue completo del laboratorio. Cada servicio es un nodo del diagrama de red y cada red es una zona.
+# Solo el proxy (Zona 2) publica puertos hacia el equipo. Las zonas internas no tienen salida a Internet.
+#   Zona 2 DMZ ............ proxy, portal-web, portal-qr, clamav, mailpit
+#   Zona 4 Backend ........ backend, worker (+ portales, clamav y mailpit para los flujos permitidos)
+#   Zona 5 Criptográfica .. crypto (backend y worker la usan)
+#   Zona 6 Datos .......... db, s3, respaldo (backend, worker e init la usan)
+# Desarrollo y pruebas en el equipo: docker compose -f docker-compose.yml -f docker-compose.dev.yml ...
 
-  # Antimalware de los documentos subidos (equivale a «Anti-Malware / Sandbox CDR» de la Zona 2).
+x-backend-env: &backend-env
+  NODE_ENV: production
+  DATABASE_URL: postgresql://certificados_rt:${APP_DB_PASSWORD}@db:5432/certificados?schema=public
+  VERIFY_DATABASE_URL: postgresql://verificador_ro:${VERIFY_DB_PASSWORD}@db:5432/certificados?schema=public
+  DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY}
+  CLAMAV_HOST: clamav
+  CLAMAV_PORT: "3310"
+  CRYPTO_SERVICE_URL: http://crypto:8080
+  CRYPTO_SERVICE_TOKEN: ${CRYPTO_SERVICE_TOKEN}
+  SMTP_HOST: mailpit
+  SMTP_PORT: "1025"
+  MAIL_FROM: notificaciones@lab.espe.test
+  S3_HOST: s3
+  S3_PORT: "8333"
+  S3_ACCESS_KEY: ${S3_APP_KEY}
+  S3_SECRET_KEY: ${S3_APP_SECRET}
+  S3_BUCKET_DOCUMENTOS: documentos
+  S3_BUCKET_EMITIDOS: emitidos
+  S3_RETENCION_DIAS: "3650"
+  PUBLIC_PORTAL_BASE: https://certificados.localhost
+  PUBLIC_VERIFY_BASE: https://verificar.localhost
+  TRUST_PROXY: loopback, uniquelocal
+  HOST: 0.0.0.0
+  PORT: "4000"
+
+services:
+  # ---------------- Zona 2: DMZ ----------------
+  proxy:
+    image: caddy:2.10
+    container_name: certificados-proxy
+    ports:
+      - "127.0.0.1:443:443"
+      - "127.0.0.1:80:80"
+    volumes:
+      - ./proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    networks: [zona2_dmz]
+    depends_on: [portal-web, portal-qr]
+
+  portal-web:
+    build: { context: ./frontend }
+    image: certificados-frontend
+    container_name: certificados-portal-web
+    environment:
+      PORTAL: tramites
+      PUBLIC_VERIFY_BASE: https://verificar.localhost
+    networks: [zona2_dmz, zona4_backend]
+    depends_on: [backend]
+
+  portal-qr:
+    image: certificados-frontend
+    container_name: certificados-portal-qr
+    environment:
+      PORTAL: verificador
+    networks: [zona2_dmz, zona4_backend]
+    depends_on: [portal-web]
+
+  # Antimalware: necesita salida a Internet (zona2) para actualizar firmas; el backend lo usa (zona4).
   clamav:
     image: clamav/clamav:1.4
     container_name: certificados-clamav
-    ports:
-      - "127.0.0.1:3310:3310"
     volumes:
       - clamav-db:/var/lib/clamav
+    networks: [zona2_dmz, zona4_backend]
 
-  # Servicio criptográfico de LABORATORIO (Zona 5): SoftHSM2, CA de pruebas, TSA RFC 3161 y firma PAdES.
+  # Relay SMTP de laboratorio: captura los avisos; interfaz de consulta en http://127.0.0.1:8025
+  mailpit:
+    image: axllent/mailpit:v1.27
+    container_name: certificados-mailpit
+    ports:
+      - "127.0.0.1:8025:8025"
+    networks: [zona2_dmz, zona4_backend]
+
+  # ---------------- Zona 4: Backend / aplicaciones ----------------
+  backend:
+    build: { context: ./backend }
+    image: certificados-backend
+    container_name: certificados-backend
+    environment:
+      <<: *backend-env
+      EMISION_WORKER: "off"
+    networks: [zona4_backend, zona5_cripto, zona6_datos]
+    depends_on:
+      init: { condition: service_completed_successfully }
+      crypto: { condition: service_started }
+      clamav: { condition: service_started }
+
+  # Generador de PDF + QR / worker de emisión: cola persistente, firma, WORM, correos y anclas de auditoría.
+  worker:
+    image: certificados-backend
+    container_name: certificados-worker
+    command: ["node", "dist/worker.js"]
+    environment:
+      <<: *backend-env
+      EMISION_WORKER: "on"
+    networks: [zona4_backend, zona5_cripto, zona6_datos]
+    depends_on:
+      init: { condition: service_completed_successfully }
+      crypto: { condition: service_started }
+
+  # Tarea única de TI: migraciones (dueño), roles de BD, buckets WORM y usuarios sintéticos.
+  init:
+    image: certificados-backend
+    container_name: certificados-init
+    command: ["sh", "-c", "node scripts/prisma-owner.js migrate deploy && npx ts-node scripts/roles-bd.ts && npx ts-node scripts/s3-init.ts && npx ts-node prisma/seed.ts"]
+    environment:
+      MIGRATE_DATABASE_URL: postgresql://certificados_app:${DB_PASSWORD}@db:5432/certificados?schema=public
+      DATABASE_URL: postgresql://certificados_app:${DB_PASSWORD}@db:5432/certificados?schema=public
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+      VERIFY_DB_PASSWORD: ${VERIFY_DB_PASSWORD}
+      RESPALDO_DB_PASSWORD: ${RESPALDO_DB_PASSWORD}
+      SEED_PASSWORD: ${SEED_PASSWORD}
+      S3_HOST: s3
+      S3_PORT: "8333"
+      S3_ADMIN_KEY: ${S3_ADMIN_KEY}
+      S3_ADMIN_SECRET: ${S3_ADMIN_SECRET}
+      S3_RETENCION_DIAS: "3650"
+    networks: [zona6_datos]
+    depends_on:
+      db: { condition: service_healthy }
+      s3: { condition: service_started }
+
+  # ---------------- Zona 5: Criptográfica ----------------
+  # Servicio criptográfico de LABORATORIO: API + adaptadores, SoftHSM2 (PKCS#11), CA, CRL y TSA RFC 3161.
   crypto:
     build: ./crypto-service
     container_name: certificados-crypto
@@ -34,20 +137,76 @@ services:
       SOFTHSM_PIN: ${SOFTHSM_PIN:?Definir SOFTHSM_PIN en .env}
       SOFTHSM_SO_PIN: ${SOFTHSM_SO_PIN:?Definir SOFTHSM_SO_PIN en .env}
       CRYPTO_SERVICE_TOKEN: ${CRYPTO_SERVICE_TOKEN:?Definir CRYPTO_SERVICE_TOKEN en .env}
-    ports:
-      - "127.0.0.1:8443:8080"
     volumes:
       - crypto-data:/data
+    networks: [zona5_cripto]
 
-  # Relay SMTP de LABORATORIO (Zona 2: SMTP Relay Seguro): captura los correos; interfaz en http://127.0.0.1:8025
-  mailpit:
-    image: axllent/mailpit:v1.27
-    container_name: certificados-mailpit
-    ports:
-      - "127.0.0.1:1025:1025"
-      - "127.0.0.1:8025:8025"
+  # ---------------- Zona 6: Datos y respaldos ----------------
+  db:
+    image: postgres:16.4-alpine
+    container_name: certificados-db
+    environment:
+      POSTGRES_DB: certificados
+      POSTGRES_USER: certificados_app
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Definir DB_PASSWORD en .env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U certificados_app -d certificados"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [zona6_datos]
+
+  # Repositorio WORM: S3 con Object Lock COMPLIANCE (SeaweedFS de laboratorio).
+  # Identidades con mínimo privilegio: app (lee/escribe), respaldo (solo lectura), admin (solo TI).
+  s3:
+    image: chrislusf/seaweedfs:4.50
+    container_name: certificados-s3
+    environment:
+      S3_ADMIN_KEY: ${S3_ADMIN_KEY:?Definir S3_ADMIN_KEY}
+      S3_ADMIN_SECRET: ${S3_ADMIN_SECRET:?Definir S3_ADMIN_SECRET}
+      S3_APP_KEY: ${S3_APP_KEY:?Definir S3_APP_KEY}
+      S3_APP_SECRET: ${S3_APP_SECRET:?Definir S3_APP_SECRET}
+      S3_RESPALDO_KEY: ${S3_RESPALDO_KEY:?Definir S3_RESPALDO_KEY}
+      S3_RESPALDO_SECRET: ${S3_RESPALDO_SECRET:?Definir S3_RESPALDO_SECRET}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        printf '{"identities":[{"name":"admin","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","List","Tagging","Write"]},{"name":"app","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Read","List","Write"]},{"name":"respaldo","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Read","List"]}]}' "$$S3_ADMIN_KEY" "$$S3_ADMIN_SECRET" "$$S3_APP_KEY" "$$S3_APP_SECRET" "$$S3_RESPALDO_KEY" "$$S3_RESPALDO_SECRET" > /tmp/s3.json
+        exec weed server -dir=/data -ip.bind=0.0.0.0 -volume.max=200 -master.volumeSizeLimitMB=256 -s3 -s3.config=/tmp/s3.json
+    volumes:
+      - s3-data:/data
+    networks: [zona6_datos]
+
+  # Respaldos PULL-ONLY cifrados: solo este contenedor monta el volumen de respaldos.
+  respaldo:
+    build: ./respaldo
+    container_name: certificados-respaldo
+    environment:
+      RESPALDO_DATABASE_URL: postgresql://respaldo_ro:${RESPALDO_DB_PASSWORD}@db:5432/certificados
+      BACKUP_KEY: ${BACKUP_KEY:?Definir BACKUP_KEY}
+      S3_HOST: s3
+      S3_PORT: "8333"
+      S3_RESPALDO_KEY: ${S3_RESPALDO_KEY}
+      S3_RESPALDO_SECRET: ${S3_RESPALDO_SECRET}
+      RESPALDO_MINUTOS: "60"
+    volumes:
+      - respaldos:/respaldos
+    networks: [zona6_datos]
+    depends_on:
+      init: { condition: service_completed_successfully }
+
+networks:
+  zona2_dmz: {}
+  zona4_backend: { internal: true }
+  zona5_cripto: { internal: true }
+  zona6_datos: { internal: true }
 
 volumes:
+  caddy-data:
   db-data:
+  s3-data:
   clamav-db:
   crypto-data:
+  respaldos:

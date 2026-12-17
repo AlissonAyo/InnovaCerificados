@@ -4,7 +4,8 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { apiGet, apiSend, apiUpload } from '@/lib/api';
 import { RecursoDescarga } from './descarga';
 import { DocumentoInfo, ExpedienteDetalle, fmtFecha, fmtTamano, OBS_LABEL, Observacion, Requisito, TIPO_LABEL } from '@/lib/expedientes';
-import { Role } from '@/lib/session';
+import { Role, useSession } from '@/lib/session';
+import { CambiosPanel } from './CambiosPanel';
 import { Drawer, Tabs } from './Drawer';
 import { Modal } from './Modal';
 import { EstadoBadge, Semaforo } from './Semaforo';
@@ -48,6 +49,7 @@ const ACCION_INFO: Record<Accion, { titulo: string; texto: string; boton: string
 type TextoModal = { tipo: 'observarDoc'; doc: DocumentoInfo } | { tipo: 'observarExp' } | { tipo: 'responder'; obs: Observacion };
 
 export function ExpedienteDrawer({ id, role, onClose, onChanged }: { id: string; role: Role; onClose: () => void; onChanged: () => void }) {
+  const { me } = useSession();
   const [exp, setExp] = useState<ExpedienteDetalle | null>(null);
   const [tab, setTab] = useState<Tab>('documentos');
   const [error, setError] = useState('');
@@ -387,6 +389,7 @@ export function ExpedienteDrawer({ id, role, onClose, onChanged }: { id: string;
               </div>
             ))}
             <p className="hint">Entorno de laboratorio: firma con HSM de pruebas (SoftHSM), CA y TSA de pruebas, sin validez legal.</p>
+            {me && <CambiosPanel exp={exp} role={role} userId={me.id} onChanged={() => { void load(); onChanged(); }} />}
           </div>
         )
       )}
