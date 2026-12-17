@@ -15,6 +15,8 @@ interface NavItem {
 // Solo se listan módulos ya implementados y con backend real.
 const NAV: NavItem[] = [
   { href: '/panel', label: 'Inicio', icon: '▦', roles: ['GRADUADO', 'OPERADOR', 'CERTIFICADOR'] },
+  { href: '/solicitudes', label: 'Mis solicitudes', icon: '📄', roles: ['GRADUADO'] },
+  { href: '/expedientes', label: 'Expedientes', icon: '🗂', roles: ['OPERADOR', 'CERTIFICADOR'] },
   { href: '/cuenta/seguridad', label: 'Seguridad de la cuenta', icon: '🔒', roles: ['GRADUADO', 'OPERADOR', 'CERTIFICADOR'] },
 ];
 

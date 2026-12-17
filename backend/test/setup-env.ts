@@ -1,6 +1,11 @@
-// Carga backend/.env para las pruebas (Node 20.12+).
+// Carga backend/.env y redirige las pruebas a una base separada (certificados_test),
+// para no mezclar datos sintéticos de prueba con la base de desarrollo.
 import { existsSync } from 'fs';
 import { join } from 'path';
 
 const file = join(__dirname, '..', '.env');
 if (existsSync(file)) process.loadEnvFile(file);
+if (process.env.DATABASE_URL && !process.env.DATABASE_URL.includes('/certificados_test')) {
+  process.env.DATABASE_URL = process.env.DATABASE_URL.replace('/certificados?', '/certificados_test?');
+}
+process.env.STORAGE_DIR = join(__dirname, '..', 'storage-test');

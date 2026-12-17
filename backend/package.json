@@ -63,7 +63,8 @@
     "setupFiles": [
       "<rootDir>/test/setup-env.ts"
     ],
-    "testTimeout": 30000
+    "testTimeout": 30000,
+    "globalSetup": "<rootDir>/test/global-setup.ts"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"

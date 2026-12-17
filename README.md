@@ -11,6 +11,8 @@ Tres capas, monolito modular (NestJS) + worker criptográfico separado (pendient
 | Presentación | `frontend/` Next.js (proxy `/api` → backend) | Zona 2 DMZ: Portal Web Trámites |
 | Lógica | `backend/` NestJS | Zona 4: Backend / API Gateway |
 | Datos | PostgreSQL 16 (`docker-compose.yml`) | Zona 6: BD Principal |
+| Datos | Repositorio documental cifrado (`backend/storage/`) | Zona 6: Repositorio WORM (en laboratorio: disco local cifrado, sin WORM) |
+| Seguridad | ClamAV (`docker-compose.yml`) | Zona 2: Anti-Malware / Sandbox CDR |
 
 Roles: `GRADUADO`, `OPERADOR`, `CERTIFICADOR` y Tercero verificador (sin cuenta). El personal de TI no es usuario de la aplicación: crea cuentas con `npm run user:create`.
 
@@ -19,21 +21,21 @@ Roles: `GRADUADO`, `OPERADOR`, `CERTIFICADOR` y Tercero verificador (sin cuenta)
 ```bash
 cp .env.example .env                # completar DB_PASSWORD
 cp .env.example backend/.env        # completar DATABASE_URL, DATA_ENCRYPTION_KEY, SEED_PASSWORD
-docker compose up -d                # PostgreSQL en 127.0.0.1:55432
+docker compose up -d                # PostgreSQL (127.0.0.1:55432) y ClamAV (127.0.0.1:3310)
 cd backend && npm install && npx prisma migrate deploy && npm run seed && npm run build && npm start
 cd frontend && npm install && npm run build && npm start   # http://localhost:3000
 ```
 
 Usuarios sintéticos del seed (contraseña = `SEED_PASSWORD`): `graduado.demo@lab.espe.test`, `operador.demo@lab.espe.test`, `certificador.demo@lab.espe.test`. Cada uno enrola su MFA en el primer ingreso.
 
-Pruebas: `cd backend && npm test` (unitarias + integración contra la base real).
+Pruebas: `cd backend && npm test` (unitarias + integración contra PostgreSQL y ClamAV reales, en la base separada `certificados_test`; crearla una vez con `docker exec certificados-db psql -U certificados_app -d certificados -c "CREATE DATABASE certificados_test"`).
 
 ## Estado por módulo
 
 | # | Módulo | Estado |
 |---|---|---|
 | 1 | Autenticación MFA, roles, sesiones, auditoría | Implementado |
-| 2 | Expedientes y visor seguro | Pendiente |
+| 2 | Solicitudes, carga de documentos y visor seguro | Implementado |
 | 3 | Validación y observaciones | Pendiente |
 | 4 | Aprobación (SoD) | Pendiente |
 | 5 | Generación PDF + firma PAdES (SoftHSM, TSA de laboratorio) | Pendiente |
@@ -66,3 +68,26 @@ Pruebas: `cd backend && npm test` (unitarias + integración contra la base real)
 - CSP estricta con nonce en el frontend.
 - Recuperación de MFA asistida por la universidad (hoy la realiza TI directamente en la base).
 - HTTPS: en local se usa HTTP; en producción la cookie exige `Secure` (`NODE_ENV=production`) y TLS lo termina el proxy inverso.
+
+## Módulo 2 – Controles y evidencia
+
+| Control | Riesgo que mitiga | Implementación | Prueba (`test/expedientes.e2e.spec.ts`) |
+|---|---|---|---|
+| Alcance de datos por rol (graduado: lo suyo; operador: lo asignado; certificador: desde aprobación) | Acceso a expedientes ajenos | `expedientes/acceso.ts` en todas las consultas; fuera de alcance = 404 | «acceso a documentos de otro graduado», «operador no asignado», «certificador no ve…» |
+| Control de duplicados | Trámites duplicados | Bloqueo consultivo por graduado + verificación de trámite abierto | «control de duplicados» |
+| Antimalware fail-closed (ClamAV) | Carga de malware | `antimalware.service.ts`; si ClamAV no responde se rechaza | «rechaza malware (EICAR)» |
+| Tipo real por firma de bytes, máx. 5 MB y 20 páginas | Archivos disfrazados, agotamiento | `file-validation.ts`, límites de multer | «ejecutable disfrazado», «más de 5 MB» |
+| Rechazo de PDF con contenido activo (análisis estructural, incluidos object streams) | PDFs con scripts o adjuntos | `pdfActiveContent` con pdf-lib | «PDF con JavaScript embebido» |
+| Cifrado en reposo AES-256-GCM con clave derivada (HKDF) para documentos | Robo del almacenamiento | `file-vault.service.ts` | «lo guarda cifrado» |
+| Versionado sin borrado | Pérdida de evidencia | Versión anterior marcada `reemplazadoAt` | «conserva la versión anterior» |
+| Visor seguro: el original nunca sale del servidor; páginas como imagen con marca de agua del usuario | Filtración de documentos | `renderer.service.ts`, `pagina()` | «marca de agua depende de quién mira», «no existe endpoint del original» |
+| Enlace del visor personal y de 5 minutos, sin caché | Reutilización de enlaces | `DocumentoVista` + `Cache-Control: no-store` | «enlace personal», «enlace caducado» |
+| Auditoría de vistas (inicio, fin, páginas, segundos) | Accesos no trazables | `DOCUMENTO_VISTA_INICIO/FIN` | «queda auditado» |
+
+Medidas solo disuasorias en el navegador (no cuentan como control): bloqueo de clic derecho, de Ctrl+S/P/C, de impresión y desenfoque al perder el foco. **Las capturas de pantalla y fotos no se pueden impedir**; la marca de agua permite identificar a quien filtre.
+
+### Pendientes conocidos del módulo 2
+
+- Repositorio WORM real (Object Lock) y respaldos aislados: hoy es disco local cifrado.
+- Validación automática contra registros académicos y revisión del operador (aceptar/observar documentos): módulo 3.
+- Constancia digital verificable de recepción: se emitirá firmada cuando exista el módulo de firma (módulo 5).

@@ -91,10 +91,14 @@ export class RendererService {
     ctx.fillStyle = 'rgba(185, 28, 28, 0.16)';
     ctx.font = 'bold 18px sans-serif';
     ctx.textAlign = 'center';
-    const text = wm.lines.slice(0, 2).join('  ·  ');
-    for (let y = -h; y <= h; y += 90) {
-      for (let x = -w; x <= w; x += 520) {
-        ctx.fillText(text, x + ((y / 90) % 2) * 260, y);
+    // Mosaico sin solapes: separación horizontal según el ancho real del texto.
+    const text = wm.lines[0];
+    const stepX = ctx.measureText(text).width + 120;
+    const stepY = 130;
+    const reach = Math.hypot(w, h);
+    for (let row = 0, y = -reach; y <= reach; y += stepY, row++) {
+      for (let x = -reach + (row % 2) * (stepX / 2); x <= reach; x += stepX) {
+        ctx.fillText(text, x, y);
       }
     }
     ctx.restore();

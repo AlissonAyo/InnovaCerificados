@@ -45,3 +45,27 @@ export async function apiSend<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', pa
     }),
   );
 }
+
+/** Envío multipart (carga de archivos) con token CSRF. */
+export async function apiUpload<T>(path: string, form: FormData): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
+  return parse(await fetch(`/api${path}`, { method: 'POST', credentials: 'same-origin', headers, body: form }));
+}
+
+/** Descarga binaria interna (p. ej. imagen de una página del visor). No guarda nada en caché. */
+export async function apiBlob(path: string): Promise<Blob> {
+  const res = await fetch(`/api${path}`, { credentials: 'same-origin', cache: 'no-store' });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new ApiError(res.status, body?.message ?? errorByStatus(res.status));
+  }
+  return res.blob();
+}
+
+/** POST que sobrevive al cierre de la página (cierre de vistas del visor). */
+export function apiBeacon(path: string) {
+  const headers: Record<string, string> = {};
+  if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
+  void fetch(`/api${path}`, { method: 'POST', credentials: 'same-origin', headers, keepalive: true }).catch(() => undefined);
+}
