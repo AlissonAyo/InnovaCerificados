@@ -92,7 +92,7 @@ describe('Emisión y firma', () => {
   it('genera el PDF, lo firma en el HSM con sello de tiempo y registra hash y evidencias', async () => {
     const { g, expId } = await aprobado();
     const c = await emitir(expId);
-    expect((await prisma.expediente.findUniqueOrThrow({ where: { id: expId } })).estado).toBe('EMITIDO');
+    expect((await prisma.expediente.findUniqueOrThrow({ where: { id: expId } })).estado).toBe('DISPONIBLE');
     expect(c).toMatchObject({ perfil: RSA, algoritmoFirma: 'RSA', algoritmoHash: 'sha256', estado: 'VIGENTE', version: 1 });
     expect(c.codigoVerificacion).toMatch(/^[A-Z2-7]{26}$/);
 

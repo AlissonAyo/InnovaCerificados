@@ -4,6 +4,7 @@ import { AuditService } from '../audit/audit.service';
 import { SessionContext } from '../common/security/decorators';
 import { PrismaService } from '../prisma/prisma.service';
 import { transicionar } from './estado';
+import { NotificacionesService } from '../notificaciones/notificaciones.service';
 import { ValidacionService } from './validacion.service';
 
 type Tx = Prisma.TransactionClient;
@@ -19,9 +20,14 @@ export class RevisionService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly validacion: ValidacionService,
+    private readonly notif: NotificacionesService,
   ) {}
 
   // ---------- Operador ----------
+
+  private async exp(tx: Tx, id: string) {
+    return tx.expediente.findUniqueOrThrow({ where: { id }, select: { codigo: true, graduadoId: true, operadorId: true } });
+  }
 
   private async expedienteDelOperador(tx: Tx, s: SessionContext, expedienteId: string) {
     const exp = await tx.expediente.findFirst({ where: { id: expedienteId, operadorId: s.userId } });
@@ -94,6 +100,10 @@ export class RevisionService {
       if (abiertas === 0) throw new BadRequestException('Registre al menos una observación antes de solicitar correcciones');
       await transicionar(tx, expedienteId, 'EN_REVISION', 'PENDIENTE_DOCUMENTACION', s.userId, `Se solicitaron correcciones (${abiertas} observación(es))`);
       await this.audit.record({ actorId: s.userId, action: 'CORRECCIONES_SOLICITADAS', entityType: 'Expediente', entityId: expedienteId, ip, details: { abiertas } }, tx);
+      const e = await this.exp(tx, expedienteId);
+      await this.notif.notificar(tx, [e.graduadoId], {
+        tipo: 'CORRECCIONES', titulo: 'Se requieren correcciones en su solicitud', mensaje: 'Revise las observaciones y vuelva a enviar su solicitud.', expedienteId, codigo: e.codigo,
+      });
       return { ok: true };
     });
   }
@@ -118,6 +128,13 @@ export class RevisionService {
         v.aprobada ? 'Revisión completada; requisitos académicos cumplidos' : 'Revisión completada con requisitos académicos incumplidos',
       );
       await this.audit.record({ actorId: s.userId, action: 'ENVIADO_A_APROBACION', entityType: 'Expediente', entityId: expedienteId, ip, details: { validacionAprobada: v.aprobada } }, tx);
+      const e = await this.exp(tx, expedienteId);
+      await this.notif.notificarRol(tx, 'CERTIFICADOR', {
+        tipo: 'POR_APROBAR', titulo: 'Expediente pendiente de aprobación', mensaje: `El expediente ${e.codigo} espera su decisión.`, expedienteId, codigo: e.codigo,
+      });
+      await this.notif.notificar(tx, [e.graduadoId], {
+        tipo: 'EN_APROBACION', titulo: 'Su solicitud pasó a aprobación', mensaje: 'La revisión documental terminó; falta la aprobación del certificador.', expedienteId, codigo: e.codigo, correo: false,
+      });
       return { ok: true, validacion: v };
     });
   }
@@ -146,6 +163,9 @@ export class RevisionService {
       await transicionar(tx, expedienteId, 'PENDIENTE_DOCUMENTACION', 'EN_REVISION', s.userId, 'Correcciones enviadas por el graduado');
       const v = await this.validacion.ejecutar(tx, expedienteId);
       await this.audit.record({ actorId: s.userId, action: 'CORRECCIONES_ENVIADAS', entityType: 'Expediente', entityId: expedienteId, ip, details: { validacionAprobada: v.aprobada } }, tx);
+      await this.notif.notificar(tx, [exp.operadorId], {
+        tipo: 'CORREGIDO', titulo: 'El graduado envió correcciones', mensaje: `Revise nuevamente el expediente ${exp.codigo}.`, expedienteId, codigo: exp.codigo,
+      });
       return { ok: true };
     });
   }

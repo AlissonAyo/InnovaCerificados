@@ -43,6 +43,10 @@ model User {
   registrosAcademicos RegistroAcademico[]
   observacionesAutor  Observacion[]         @relation("ObservacionAutor")
   Aprobacion          Aprobacion[]
+  Notificacion        Notificacion[]
+  RegistroOficial     RegistroOficial[]
+  EnlaceDescarga      EnlaceDescarga[]
+  Descarga            Descarga[]
 
   @@index([role])
 }
@@ -127,13 +131,16 @@ model Expediente {
   createdAt  DateTime         @default(now())
   updatedAt  DateTime         @updatedAt
 
-  documentos    Documento[]
-  historial     ExpedienteHistorial[]
-  observaciones Observacion[]
-  validaciones  ValidacionEjecucion[]
-  aprobaciones  Aprobacion[]
-  trabajos      TrabajoEmision[]
-  certificados  Certificado[]
+  documentos        Documento[]
+  historial         ExpedienteHistorial[]
+  observaciones     Observacion[]
+  validaciones      ValidacionEjecucion[]
+  aprobaciones      Aprobacion[]
+  trabajos          TrabajoEmision[]
+  certificados      Certificado[]
+  registroOficial   RegistroOficial?
+  constancia        Constancia?
+  trabajoConstancia TrabajoConstancia?
 
   @@index([graduadoId])
   @@index([operadorId, estado])
@@ -357,4 +364,120 @@ model Certificado {
   emitidoAt          DateTime          @default(now())
 
   @@unique([expedienteId, version])
+}
+
+// ---------------- Módulo 6: notificaciones, entrega y registro oficial ----------------
+
+/// Notificación dentro del portal.
+model Notificacion {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @db.Uuid
+  user         User      @relation(fields: [userId], references: [id])
+  tipo         String
+  titulo       String
+  mensaje      String
+  expedienteId String?   @db.Uuid
+  leidaAt      DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([userId, leidaAt])
+}
+
+enum EstadoCorreo {
+  PENDIENTE
+  ENVIADO
+  FALLIDO
+}
+
+/// Bandeja de salida: el correo solo avisa y remite al portal (sin adjuntos ni datos sensibles).
+model CorreoSaliente {
+  id           String       @id @default(uuid()) @db.Uuid
+  para         String
+  asunto       String
+  texto        String
+  estado       EstadoCorreo @default(PENDIENTE)
+  intentos     Int          @default(0)
+  ultimoError  String?
+  disponibleAt DateTime     @default(now())
+  createdAt    DateTime     @default(now())
+  enviadoAt    DateTime?
+
+  @@index([estado, disponibleAt])
+}
+
+enum EstadoRegistroOficial {
+  PENDIENTE
+  CONFIRMADO
+}
+
+/// Registro del título ante el órgano rector (SNIESE). En laboratorio no hay integración:
+/// queda PENDIENTE hasta una conciliación manual con número de registro (sin confirmaciones ficticias).
+model RegistroOficial {
+  id              String                @id @default(uuid()) @db.Uuid
+  expedienteId    String                @unique @db.Uuid
+  expediente      Expediente            @relation(fields: [expedienteId], references: [id])
+  estado          EstadoRegistroOficial @default(PENDIENTE)
+  remitidoAt      DateTime              @default(now())
+  numeroRegistro  String?
+  confirmadoAt    DateTime?
+  confirmadoPorId String?               @db.Uuid
+  confirmadoPor   User?                 @relation(fields: [confirmadoPorId], references: [id])
+}
+
+/// Constancia digital de recepción (innovación 3): prueba que la universidad RECIBIÓ la solicitud.
+/// No acredita graduación ni título.
+model Constancia {
+  id                 String     @id @default(uuid()) @db.Uuid
+  expedienteId       String     @unique @db.Uuid
+  expediente         Expediente @relation(fields: [expedienteId], references: [id])
+  codigoVerificacion String     @unique
+  sha256             String     @unique
+  tamano             Int
+  storageKey         String     @unique
+  perfil             String
+  certificadoSerie   String
+  selloTiempo        DateTime
+  emitidaAt          DateTime   @default(now())
+}
+
+model TrabajoConstancia {
+  id           String        @id @default(uuid()) @db.Uuid
+  expedienteId String        @unique @db.Uuid
+  expediente   Expediente    @relation(fields: [expedienteId], references: [id])
+  estado       EstadoTrabajo @default(PENDIENTE)
+  intentos     Int           @default(0)
+  disponibleAt DateTime      @default(now())
+  ultimoError  String?
+  createdAt    DateTime      @default(now())
+}
+
+enum RecursoDescarga {
+  CERTIFICADO
+  CONSTANCIA
+}
+
+/// Enlace de descarga personal, de un solo uso y corta duración (solo se guarda el hash del token).
+model EnlaceDescarga {
+  id        String          @id @default(uuid()) @db.Uuid
+  tokenHash String          @unique
+  userId    String          @db.Uuid
+  user      User            @relation(fields: [userId], references: [id])
+  recurso   RecursoDescarga
+  recursoId String          @db.Uuid
+  expiraAt  DateTime
+  usadoAt   DateTime?
+  createdAt DateTime        @default(now())
+}
+
+/// Acuse de descarga (evidencia de entrega).
+model Descarga {
+  id        String          @id @default(uuid()) @db.Uuid
+  userId    String          @db.Uuid
+  user      User            @relation(fields: [userId], references: [id])
+  recurso   RecursoDescarga
+  recursoId String          @db.Uuid
+  ip        String?
+  at        DateTime        @default(now())
+
+  @@index([recurso, recursoId])
 }

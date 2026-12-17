@@ -14,6 +14,9 @@ export interface AppConfig {
   publicVerifyBase: string;
   /** Procesar la cola de emisión en segundo plano (desactivado en pruebas). */
   emisionWorker: boolean;
+  smtpHost: string;
+  smtpPort: number;
+  mailFrom: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -38,6 +41,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     cryptoServiceToken: env.CRYPTO_SERVICE_TOKEN ?? '',
     publicVerifyBase: env.PUBLIC_VERIFY_BASE ?? 'http://localhost:3000',
     emisionWorker: env.EMISION_WORKER !== 'off',
+    smtpHost: env.SMTP_HOST ?? '127.0.0.1',
+    smtpPort: Number(env.SMTP_PORT ?? 1025),
+    mailFrom: env.MAIL_FROM ?? 'notificaciones@lab.espe.test',
   };
 }
 

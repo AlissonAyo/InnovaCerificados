@@ -1,21 +1,19 @@
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { createHash, randomBytes } from 'crypto';
+import { createHash } from 'crypto';
 import { AuditService } from '../audit/audit.service';
-import { base32Encode } from '../auth/totp';
 import { AppConfig, APP_CONFIG } from '../config';
 import { FIRMA_PROVIDER, FirmaProvider, PerfilNoOperativoError } from '../cripto/firma.provider';
 import { FileVaultService } from '../documentos/file-vault.service';
 import { transicionar } from '../expedientes/estado';
 import { PrismaService } from '../prisma/prisma.service';
+import { EntregaService } from '../entrega/entrega.service';
+import { nuevoCodigoVerificacion } from './codigo';
 import { generarCertificadoPdf } from './generador-pdf';
 
-const MAX_INTENTOS = 5;
+export { nuevoCodigoVerificacion };
 
-/** Identificador opaco de 128 bits para el QR (no deriva de datos personales ni del expediente). */
-export function nuevoCodigoVerificacion() {
-  return base32Encode(randomBytes(16)).slice(0, 26);
-}
+const MAX_INTENTOS = 5;
 
 /**
  * Emisión: generar PDF (con QR) → comprobar perfil criptográfico → firmar en el HSM (PAdES + sello de tiempo)
@@ -34,6 +32,7 @@ export class EmisionService implements OnModuleInit, OnModuleDestroy {
     private readonly vault: FileVaultService,
     @Inject(FIRMA_PROVIDER) private readonly firma: FirmaProvider,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly entrega: EntregaService,
   ) {}
 
   onModuleInit() {
@@ -142,6 +141,8 @@ export class EmisionService implements OnModuleInit, OnModuleDestroy {
           },
         });
         await transicionar(tx, expedienteId, 'EN_GENERACION', 'EMITIDO', null, `Certificado firmado (${firmado.perfil}) y registrado`);
+        // Entrega: provisional disponible; título definitivo bloqueado hasta el registro oficial.
+        await this.entrega.alEmitir(tx, expedienteId);
         await tx.trabajoEmision.update({ where: { id: trabajoId }, data: { estado: 'COMPLETADO', ultimoError: null } });
         await this.audit.record(
           { action: 'CERTIFICADO_EMITIDO', entityType: 'Certificado', entityId: cert.id, details: { expedienteId, sha256, perfil: firmado.perfil, politicaVersion: politica.version, certificadoSerie: firmado.certificado.serie } },

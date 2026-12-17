@@ -12,12 +12,23 @@ import { PrismaService } from '../src/prisma/prisma.service';
 export const PASSWORD = 'PruebaSintetica2026';
 export type TestRole = 'GRADUADO' | 'OPERADOR' | 'CERTIFICADOR';
 
+/** Usuarios sintéticos creados por la suite actual (se desactivan al cerrar la app). */
+const creados: string[] = [];
+
 export async function createApp() {
   const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
   const app = mod.createNestApplication();
   configureApp(app);
   await app.init();
-  return { app, prisma: app.get(PrismaService) };
+  const prisma = app.get(PrismaService);
+  // Al cerrar, desactiva los usuarios de esta suite: las notificaciones por rol de suites
+  // posteriores no se reparten entre usuarios de ejecuciones anteriores. No se borra nada.
+  const close = app.close.bind(app);
+  app.close = async () => {
+    if (creados.length) await prisma.user.updateMany({ where: { id: { in: creados.splice(0) } }, data: { active: false } });
+    return close();
+  };
+  return { app, prisma };
 }
 
 let ipSeq = Math.floor(Math.random() * 200);
@@ -53,6 +64,7 @@ export type Client = ReturnType<typeof client>;
 export async function loggedIn(app: INestApplication, prisma: PrismaService, role: TestRole = 'GRADUADO', fullName = 'Usuario e2e (sintético)') {
   const email = `e2e.${randomBytes(4).toString('hex')}@lab.espe.test`;
   const user = await prisma.user.create({ data: { email, fullName, role, passwordHash: await hashPassword(PASSWORD) } });
+  creados.push(user.id);
   const c = client(app);
   const login = await c.post('/api/auth/login', { email, password: PASSWORD });
   c.setCsrf(login.body.csrfToken);

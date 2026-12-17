@@ -5,6 +5,7 @@ import { AuthService } from '../auth/auth.service';
 import { EmisionService } from '../emision/emision.service';
 import { SessionContext } from '../common/security/decorators';
 import { PrismaService } from '../prisma/prisma.service';
+import { NotificacionesService } from '../notificaciones/notificaciones.service';
 import { transicionar } from './estado';
 import { ValidacionService } from './validacion.service';
 
@@ -23,6 +24,7 @@ export class AprobacionService {
     private readonly auth: AuthService,
     private readonly validacion: ValidacionService,
     private readonly emision: EmisionService,
+    private readonly notif: NotificacionesService,
   ) {}
 
   private async verificarSegregacion(tx: Tx, s: SessionContext, expedienteId: string) {
@@ -63,6 +65,10 @@ export class AprobacionService {
       await transicionar(tx, expedienteId, 'PENDIENTE_APROBACION', 'APROBADO', s.userId, 'Emisión aprobada por el certificador (MFA verificado)');
       // La emisión queda encolada en la misma transacción: si la aprobación se confirma, el trabajo existe.
       await this.emision.encolar(tx, expedienteId, ap.id);
+      const e = await tx.expediente.findUniqueOrThrow({ where: { id: expedienteId } });
+      await this.notif.notificar(tx, [e.graduadoId], {
+        tipo: 'APROBADO', titulo: 'Su solicitud fue aprobada', mensaje: 'Su certificado se está generando y firmando electrónicamente.', expedienteId, codigo: e.codigo, correo: false,
+      });
       await this.audit.record(
         { actorId: s.userId, action: 'EMISION_APROBADA', entityType: 'Expediente', entityId: expedienteId, ip, details: { aprobacionId: ap.id, validacionId: validacionRow.id } },
         tx,
@@ -84,6 +90,10 @@ export class AprobacionService {
       });
       await tx.observacion.create({ data: { expedienteId, autorId: s.userId, texto: `Devuelto por el certificador: ${motivo}` } });
       await transicionar(tx, expedienteId, 'PENDIENTE_APROBACION', 'PENDIENTE_DOCUMENTACION', s.userId, `Devuelto por el certificador: ${motivo}`);
+      const e = await tx.expediente.findUniqueOrThrow({ where: { id: expedienteId } });
+      await this.notif.notificar(tx, [e.graduadoId, e.operadorId], {
+        tipo: 'DEVUELTO', titulo: 'Solicitud devuelta para subsanación', mensaje: 'El certificador registró un motivo; revise las observaciones.', expedienteId, codigo: e.codigo,
+      });
       await this.audit.record(
         { actorId: s.userId, action: 'EMISION_DEVUELTA', entityType: 'Expediente', entityId: expedienteId, ip, details: { aprobacionId: ap.id, validacionAprobada: v.aprobada } },
         tx,

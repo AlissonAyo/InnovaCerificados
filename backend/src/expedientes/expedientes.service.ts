@@ -6,6 +6,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { alcanceExpedientes } from './acceso';
 import { CARRERAS, ESTADOS_ABIERTOS, REQUISITOS } from './catalogo';
 import { transicionar } from './estado';
+import { EntregaService } from '../entrega/entrega.service';
+import { NotificacionesService } from '../notificaciones/notificaciones.service';
 import { ValidacionService } from './validacion.service';
 
 export interface ListQuery {
@@ -35,6 +37,8 @@ export class ExpedientesService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly validacion: ValidacionService,
+    private readonly entrega: EntregaService,
+    private readonly notif: NotificacionesService,
   ) {}
 
   async crear(s: SessionContext, tipo: TipoExpediente, carrera: string, ip: string | null) {
@@ -128,6 +132,8 @@ export class ExpedientesService {
         },
         validaciones: { orderBy: { at: 'desc' }, take: 1, select: { at: true, aprobada: true, resultados: true } },
         aprobaciones: { orderBy: { at: 'asc' }, select: { decision: true, motivo: true, at: true, certificador: { select: { fullName: true } } } },
+        constancia: { select: { id: true, codigoVerificacion: true, sha256: true, emitidaAt: true } },
+        registroOficial: { select: { estado: true, numeroRegistro: true, remitidoAt: true, confirmadoAt: true } },
         certificados: {
           orderBy: { version: 'desc' },
           select: {
@@ -170,6 +176,14 @@ export class ExpedientesService {
         { actorId: s.userId, action: 'EXPEDIENTE_ENVIADO', entityType: 'Expediente', entityId: id, ip, details: { operadorId, validacionAprobada: v.aprobada } },
         tx,
       );
+      // Constancia digital de recepción firmada (se genera en segundo plano).
+      await this.entrega.encolarConstancia(tx, id);
+      await this.notif.notificar(tx, [s.userId], {
+        tipo: 'RECIBIDO', titulo: 'Solicitud recibida', mensaje: 'Su solicitud fue recibida y validada automáticamente; está en revisión.', expedienteId: id, codigo: exp.codigo,
+      });
+      await this.notif.notificar(tx, [operadorId], {
+        tipo: 'ASIGNADO', titulo: 'Nuevo expediente asignado', mensaje: `Revise el expediente ${exp.codigo}.`, expedienteId: id, codigo: exp.codigo,
+      });
       return tx.expediente.findUniqueOrThrow({ where: { id } });
     });
   }

@@ -13,6 +13,7 @@ Tres capas, monolito modular (NestJS) + worker criptográfico separado (pendient
 | Datos | PostgreSQL 16 (`docker-compose.yml`) | Zona 6: BD Principal |
 | Datos | Repositorio documental cifrado (`backend/storage/`) | Zona 6: Repositorio WORM (en laboratorio: disco local cifrado, sin WORM) |
 | Seguridad | ClamAV (`docker-compose.yml`) | Zona 2: Anti-Malware / Sandbox CDR |
+| Notificaciones | Mailpit (`docker-compose.yml`, interfaz http://127.0.0.1:8025) | Zona 2: SMTP Relay Seguro |
 | Criptografía | `crypto-service/` (Python, pyHanko, SoftHSM2, `openssl ts`) | Zona 4: Servicio Criptográfico + Zona 5: HSM/KMS, Políticas, Conector TSA |
 
 Roles: `GRADUADO`, `OPERADOR`, `CERTIFICADOR` y Tercero verificador (sin cuenta). El personal de TI no es usuario de la aplicación: crea cuentas con `npm run user:create`.
@@ -40,7 +41,7 @@ Pruebas: `cd backend && npm test` (unitarias + integración contra PostgreSQL y 
 | 3 | Validación académica, observaciones y subsanación | Implementado |
 | 4 | Aprobación con MFA de operación crítica y segregación de funciones | Implementado |
 | 5 | Generación PDF + firma PAdES (SoftHSM, TSA de laboratorio) y agilidad criptográfica | Implementado |
-| 6 | Entrega | Pendiente |
+| 6 | Entrega, notificaciones, constancia y registro oficial | Implementado |
 | 7 | Verificador independiente | Pendiente |
 | 8 | Revocación y sustitución | Pendiente |
 
@@ -148,4 +149,24 @@ Cambiar el perfil activo (TI): `cd backend && npm run cripto:politica -- PADES-E
 - PAdES B-LT/B-LTA (incrustar CRL/OCSP y renovar evidencia): hoy B-T.
 - mTLS entre backend y servicio criptográfico (hoy token compartido) y TSA externa.
 - Cola en PostgreSQL en lugar de RabbitMQ/Kafka del diagrama (mismo comportamiento: persistente, idempotente, con reintentos).
-- Constancia de recepción firmada (innovación 3) y bloqueo del título definitivo hasta el registro oficial: módulo 6.
+
+## Módulo 6 – Entrega, notificaciones y registro oficial
+
+| Control | Riesgo que mitiga | Implementación | Prueba (`test/entrega.e2e.spec.ts`) |
+|---|---|---|---|
+| Descarga solo del graduado dueño, con sesión MFA y enlace personal de un solo uso (5 min, solo se guarda su hash) | Acceso a documentos de otro graduado, enlaces filtrados | `EntregaService.solicitarEnlace/descargar` | «descarga íntegro…», «enlace caducado», «otro graduado», «sin sesión» |
+| El personal no descarga el PDF del graduado | Filtración interna | `@Roles('GRADUADO')` | «el personal académico no puede descargar» |
+| Comprobación de integridad (SHA-256) antes de entregar; acuse de descarga | Entregar un archivo alterado; falta de evidencia de entrega | `descargar()` + tabla `Descarga` | «descarga íntegro…» |
+| Título definitivo bloqueado hasta confirmar el registro oficial (conciliación manual con MFA; sin confirmaciones ficticias) | Entregar un título no registrado | `RegistroOficial`, estado `EMITIDO` → `DISPONIBLE` | «queda EMITIDO… no se puede descargar», «concilia el registro con MFA» |
+| Término de 45 días desde el acta (días hábiles, referencial) | Incumplir el plazo legal de registro | `diasHabiles`, pantalla «Registro oficial» | «concilia…» (cálculo) |
+| Constancia digital de recepción firmada, verificable e inmutable; aclara que no acredita graduación | Falta de prueba de recepción | `generarConstanciaPdf`, `TrabajoConstancia`, trigger | «constancia firmada…» |
+| Correo solo como aviso: sin adjuntos ni datos académicos, remite al portal con MFA | Filtración por correo, phishing con datos reales | `NotificacionesService` + bandeja con reintentos | «el correo solo avisa…» |
+| Notificaciones por usuario | Ver avisos ajenos | `notificaciones` filtradas por `userId` | «cada usuario solo ve los suyos» |
+
+Pruebas: cada suite desactiva al terminar los usuarios sintéticos que creó (no se borra ningún dato de la base de pruebas).
+
+### Pendientes conocidos del módulo 6
+
+- Integración real con el órgano rector (SNIESE): hoy conciliación manual.
+- Feriados en el cálculo de días hábiles.
+- Opción de entrega física en sede o mensajería segura (prevista en la matriz legal; fuera del sistema web).

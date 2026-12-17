@@ -113,6 +113,8 @@ export interface ExpedienteDetalle {
   observaciones: Observacion[];
   validacion: { at: string; aprobada: boolean; resultados: ResultadoRegla[] } | null;
   certificados: CertificadoInfo[];
+  constancia: { id: string; codigoVerificacion: string; sha256: string; emitidaAt: string } | null;
+  registroOficial: { estado: 'PENDIENTE' | 'CONFIRMADO'; numeroRegistro: string | null; remitidoAt: string; confirmadoAt: string | null } | null;
   aprobaciones: { decision: 'APROBADO' | 'DEVUELTO'; motivo: string | null; at: string; certificador: { fullName: string } }[];
 }
 

@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { apiGet, apiSend, apiUpload } from '@/lib/api';
+import { RecursoDescarga } from './descarga';
 import { DocumentoInfo, ExpedienteDetalle, fmtFecha, fmtTamano, OBS_LABEL, Observacion, Requisito, TIPO_LABEL } from '@/lib/expedientes';
 import { Role } from '@/lib/session';
 import { Drawer, Tabs } from './Drawer';
@@ -19,7 +20,8 @@ const TOUR_GRADUADO = [
   { target: 'req-0', title: 'Subir o corregir', body: 'Se aceptan PDF, PNG o JPG de hasta 5 MB. Cada archivo pasa por antimalware y se guarda cifrado. Si el operador lo observa, aquí verá el motivo.', action: 'Pulse «Subir» o «Reemplazar».' },
   { target: 'acciones', title: 'Enviar o reenviar', body: 'Envíe la solicitud cuando tenga los documentos obligatorios. Si le piden correcciones, atienda cada observación y pulse «Reenviar a revisión».' },
   { target: 'tab-validacion', title: 'Validación académica', body: 'Resultado de la comprobación automática de créditos, prácticas, vinculación e idioma contra los registros de la universidad.' },
-  { target: 'tab-seguimiento', title: 'Seguimiento', body: 'El semáforo muestra la etapa actual de su trámite sin tener que acudir a la universidad.' },
+  { target: 'tab-seguimiento', title: 'Seguimiento', body: 'El semáforo muestra la etapa actual de su trámite sin tener que acudir a la universidad. Aquí también está su constancia de recepción firmada.' },
+  { target: 'tab-certificado', title: 'Su certificado', body: 'Cuando esté disponible, descárguelo desde aquí. Cada descarga usa un enlace personal de un solo uso que caduca en 5 minutos.' },
 ];
 const TOUR_OPERADOR = [
   { target: 'ver-0', title: 'Revisar en el visor seguro', body: 'Abra cada documento en el visor protegido: sin descarga y con su identidad como marca de agua.', action: 'Pulse «Ver».' },
@@ -141,6 +143,18 @@ export function ExpedienteDrawer({ id, role, onClose, onChanged }: { id: string;
           ? await run(() => apiSend('POST', `/expedientes/${id}/observaciones`, { texto: t }), 'Observación registrada.')
           : await run(() => apiSend('POST', `/observaciones/${textoModal.obs.id}/responder`, { texto: t }), 'Respuesta enviada.');
     if (ok) setTextoModal(null);
+  }
+
+  /** Pide un enlace personal de un solo uso y lo abre: el navegador descarga el PDF firmado. */
+  async function descargar(recurso: RecursoDescarga, recursoId: string) {
+    setError('');
+    try {
+      const { url } = await apiSend<{ url: string }>('POST', `/entregas/${recursoId}/enlace`, { recurso });
+      window.location.assign(url);
+      setNotice('Descarga iniciada. El enlace es de un solo uso y caduca en 5 minutos.');
+    } catch (e) {
+      setError((e as Error).message);
+    }
   }
 
   function abrirDecision(d: 'aprobar' | 'devolver') {
@@ -355,6 +369,21 @@ export function ExpedienteDrawer({ id, role, onClose, onChanged }: { id: string;
                   <dt>Certificado firmante</dt><dd>Serie <span className="mono">{c.certificadoSerie}</span></dd>
                   <dt>Sello de tiempo</dt><dd>{fmtFecha(c.selloTiempo)}</dd>
                 </dl>
+                {esGraduado && c.estado === 'VIGENTE' && (
+                  <div className="cert-actions">
+                    {exp.estado === 'DISPONIBLE' ? (
+                      <button type="button" className="btn btn-primary" onClick={() => descargar('CERTIFICADO', c.id)} data-tour="descargar">
+                        Descargar PDF firmado
+                      </button>
+                    ) : (
+                      <span className="hint">
+                        {exp.registroOficial?.estado === 'PENDIENTE'
+                          ? 'Su título se entregará cuando se confirme su registro oficial ante el órgano rector.'
+                          : 'Aún no está disponible para descarga.'}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
             <p className="hint">Entorno de laboratorio: firma con HSM de pruebas (SoftHSM), CA y TSA de pruebas, sin validez legal.</p>
@@ -365,6 +394,26 @@ export function ExpedienteDrawer({ id, role, onClose, onChanged }: { id: string;
       {tab === 'seguimiento' && (
         <>
           <Semaforo exp={exp} />
+          {exp.constancia && (
+            <div className="cert-card" style={{ marginTop: 14 }} data-tour="constancia">
+              <div className="cert-head">
+                <strong>Constancia digital de recepción</strong>
+                <span className="spacer" />
+                <span className="muted">{fmtFecha(exp.constancia.emitidaAt)}</span>
+              </div>
+              <p className="hint" style={{ marginTop: 0 }}>Prueba firmada de que la universidad recibió su solicitud. No acredita graduación ni título.</p>
+              <div className="cert-actions">
+                <span className="mono">Código {exp.constancia.codigoVerificacion}</span>
+                <span className="spacer" />
+                {esGraduado && <button type="button" className="btn btn-secondary" onClick={() => descargar('CONSTANCIA', exp.constancia!.id)}>Descargar constancia</button>}
+              </div>
+            </div>
+          )}
+          {exp.registroOficial && (
+            <p className="hint">
+              Registro oficial del título: {exp.registroOficial.estado === 'CONFIRMADO' ? `confirmado (${exp.registroOficial.numeroRegistro}) el ${fmtFecha(exp.registroOficial.confirmadoAt)}` : `pendiente desde ${fmtFecha(exp.registroOficial.remitidoAt)}`}
+            </p>
+          )}
           {exp.aprobaciones.length > 0 && (
             <>
               <h3 className="semaforo-sub" style={{ marginTop: 16 }}>Decisiones del certificador</h3>

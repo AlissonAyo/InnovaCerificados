@@ -39,6 +39,14 @@ services:
     volumes:
       - crypto-data:/data
 
+  # Relay SMTP de LABORATORIO (Zona 2: SMTP Relay Seguro): captura los correos; interfaz en http://127.0.0.1:8025
+  mailpit:
+    image: axllent/mailpit:v1.27
+    container_name: certificados-mailpit
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+
 volumes:
   db-data:
   clamav-db:

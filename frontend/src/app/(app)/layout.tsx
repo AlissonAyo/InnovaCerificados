@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { ReactNode, useEffect, useState } from 'react';
+import { Notificaciones } from '@/components/Notificaciones';
 import { Role, ROLE_LABEL, useSession } from '@/lib/session';
 
 interface NavItem {
@@ -17,6 +18,7 @@ const NAV: NavItem[] = [
   { href: '/panel', label: 'Inicio', icon: '▦', roles: ['GRADUADO', 'OPERADOR', 'CERTIFICADOR'] },
   { href: '/solicitudes', label: 'Mis solicitudes', icon: '📄', roles: ['GRADUADO'] },
   { href: '/expedientes', label: 'Expedientes', icon: '🗂', roles: ['OPERADOR', 'CERTIFICADOR'] },
+  { href: '/registro-oficial', label: 'Registro oficial', icon: '🏛', roles: ['CERTIFICADOR'] },
   { href: '/cuenta/seguridad', label: 'Seguridad de la cuenta', icon: '🔒', roles: ['GRADUADO', 'OPERADOR', 'CERTIFICADOR'] },
 ];
 
@@ -66,6 +68,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           </button>
           <span className="title">{current?.label ?? ''}</span>
           <span className="spacer" />
+          <Notificaciones />
           <div className="user-chip" data-tour="user-chip">
             <span className="avatar" aria-hidden="true">
               {me.fullName.charAt(0)}
