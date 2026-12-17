@@ -3,12 +3,15 @@ import { createCanvas, loadImage, SKRSContext2D } from '@napi-rs/canvas';
 import { dirname, join } from 'path';
 import { AllowedMime } from './file-validation';
 
-// pdf.js es un módulo ESM; se carga con import() real (no transpilado a require).
-const esmImport = new Function('s', 'return import(s)') as (s: string) => Promise<any>;
-let pdfjsPromise: Promise<any> | null = null;
+// pdf.js es un módulo ESM. Node 22.12+ permite cargarlo con require(); se usa el require nativo
+// de Node (process.getBuiltinModule) para que funcione igual en la aplicación y en Jest,
+// que intercepta require/import y no admite ESM sin configuración experimental.
+const { createRequire } = process.getBuiltinModule('node:module') as typeof import('module');
+const nativeRequire = createRequire(__filename);
+let pdfjsLib: any = null;
 function pdfjs() {
-  pdfjsPromise ??= esmImport('pdfjs-dist/legacy/build/pdf.mjs');
-  return pdfjsPromise;
+  pdfjsLib ??= nativeRequire('pdfjs-dist/legacy/build/pdf.mjs');
+  return Promise.resolve(pdfjsLib);
 }
 const STANDARD_FONTS = join(dirname(require.resolve('pdfjs-dist/package.json')), 'standard_fonts') + '/';
 

@@ -11,6 +11,8 @@ export const TRANSICIONES: Partial<Record<EstadoExpediente, EstadoExpediente[]>>
   EN_VALIDACION: ['EN_REVISION'],
   EN_REVISION: ['PENDIENTE_DOCUMENTACION', 'PENDIENTE_APROBACION'],
   PENDIENTE_DOCUMENTACION: ['EN_REVISION'],
+  // Según el flujo aprobado: aprobar, o registrar el motivo y devolver para subsanación.
+  PENDIENTE_APROBACION: ['APROBADO', 'PENDIENTE_DOCUMENTACION'],
 };
 
 export function puedeTransicionar(desde: EstadoExpediente, hacia: EstadoExpediente) {

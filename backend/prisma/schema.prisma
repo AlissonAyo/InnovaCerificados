@@ -42,6 +42,7 @@ model User {
   historialAcciones   ExpedienteHistorial[]
   registrosAcademicos RegistroAcademico[]
   observacionesAutor  Observacion[]         @relation("ObservacionAutor")
+  Aprobacion          Aprobacion[]
 
   @@index([role])
 }
@@ -130,6 +131,7 @@ model Expediente {
   historial     ExpedienteHistorial[]
   observaciones Observacion[]
   validaciones  ValidacionEjecucion[]
+  aprobaciones  Aprobacion[]
 
   @@index([graduadoId])
   @@index([operadorId, estado])
@@ -258,4 +260,29 @@ model Observacion {
   createdAt    DateTime          @default(now())
 
   @@index([expedienteId, estado])
+}
+
+// ---------------- Módulo 4: aprobación ----------------
+
+enum DecisionAprobacion {
+  APROBADO
+  DEVUELTO
+}
+
+/// Decisión del certificador. Queda la evidencia de la validación vigente y del factor MFA usado.
+model Aprobacion {
+  id             String             @id @default(uuid()) @db.Uuid
+  expedienteId   String             @db.Uuid
+  expediente     Expediente         @relation(fields: [expedienteId], references: [id])
+  certificadorId String             @db.Uuid
+  certificador   User               @relation(fields: [certificadorId], references: [id])
+  decision       DecisionAprobacion
+  motivo         String?
+  /// Validación académica sobre la que se decidió.
+  validacionId   String             @db.Uuid
+  /// Paso TOTP con el que se confirmó la operación (MFA de operación crítica).
+  mfaStep        BigInt
+  at             DateTime           @default(now())
+
+  @@index([expedienteId])
 }

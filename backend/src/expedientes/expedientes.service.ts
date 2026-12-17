@@ -127,6 +127,7 @@ export class ExpedientesService {
           select: { id: true, documentoId: true, texto: true, estado: true, respuesta: true, respondidaAt: true, resueltaAt: true, createdAt: true, autor: { select: { fullName: true } } },
         },
         validaciones: { orderBy: { at: 'desc' }, take: 1, select: { at: true, aprobada: true, resultados: true } },
+        aprobaciones: { orderBy: { at: 'asc' }, select: { decision: true, motivo: true, at: true, certificador: { select: { fullName: true } } } },
       },
     });
     if (!exp) throw new NotFoundException('Expediente no encontrado');

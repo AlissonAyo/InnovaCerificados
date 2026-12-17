@@ -104,6 +104,27 @@ export class AuthService {
     return this.elevate(sessionId, userId, client);
   }
 
+  /**
+   * MFA para operaciones críticas (aprobar, firmar): exige un código TOTP nuevo aunque la sesión
+   * ya esté verificada. Aplica la misma protección contra reutilización y bloqueo por intentos.
+   * Devuelve el paso TOTP aceptado como evidencia.
+   */
+  async verificarMfaOperacion(userId: string, code: string, ip: string | null): Promise<bigint> {
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    if (!user.mfaEnabled || !user.mfaSecretEnc) throw new UnauthorizedException('La cuenta no tiene MFA activo');
+    if (user.lockedUntil && user.lockedUntil > new Date()) throw new UnauthorizedException(GENERIC_LOGIN_ERROR);
+    const step = verifyTotp(decryptString(user.mfaSecretEnc, this.config.dataEncryptionKey), code);
+    const replay = step !== null && user.lastTotpStep !== null && step <= user.lastTotpStep;
+    if (step === null || replay) {
+      await this.registerFailure(user.id, user.failedAttempts, replay ? 'mfa_operacion_reutilizado' : 'mfa_operacion', ip);
+      throw new UnauthorizedException(
+        replay ? 'Ese código ya se usó. Espere el siguiente código de su aplicación.' : 'Código MFA incorrecto',
+      );
+    }
+    await this.prisma.user.update({ where: { id: userId }, data: { lastTotpStep: step, failedAttempts: 0 } });
+    return step;
+  }
+
   async logout(sessionId: string, userId: string, ip: string | null) {
     await this.sessions.revoke(sessionId);
     await this.audit.record({ actorId: userId, action: 'LOGOUT', ip });

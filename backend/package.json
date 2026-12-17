@@ -10,7 +10,7 @@
     "prisma:deploy": "prisma migrate deploy",
     "seed": "ts-node prisma/seed.ts",
     "user:create": "ts-node scripts/create-user.ts",
-    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand"
+    "test": "jest --runInBand"
   },
   "dependencies": {
     "@napi-rs/canvas": "0.1.100",

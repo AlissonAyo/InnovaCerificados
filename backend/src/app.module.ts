@@ -12,6 +12,8 @@ import { DocumentosService } from './documentos/documentos.service';
 import { FileVaultService } from './documentos/file-vault.service';
 import { RendererService } from './documentos/renderer.service';
 import { ExpedientesController } from './expedientes/expedientes.controller';
+import { AprobacionController } from './expedientes/aprobacion.controller';
+import { AprobacionService } from './expedientes/aprobacion.service';
 import { ExpedientesService } from './expedientes/expedientes.service';
 import { RevisionController } from './expedientes/revision.controller';
 import { RevisionService } from './expedientes/revision.service';
@@ -25,7 +27,7 @@ import { PrismaModule } from './prisma/prisma.service';
     PrismaModule,
     AuditModule,
   ],
-  controllers: [AuthController, ExpedientesController, RevisionController],
+  controllers: [AuthController, ExpedientesController, RevisionController, AprobacionController],
   providers: [
     { provide: APP_CONFIG, useFactory: () => loadConfig() },
     SessionService,
@@ -33,6 +35,7 @@ import { PrismaModule } from './prisma/prisma.service';
     ExpedientesService,
     ValidacionService,
     RevisionService,
+    AprobacionService,
     DocumentosService,
     FileVaultService,
     AntimalwareService,
