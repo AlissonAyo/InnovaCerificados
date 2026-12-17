@@ -37,7 +37,7 @@ Pruebas: `cd backend && npm test` (unitarias + integración contra PostgreSQL y 
 | 1 | Autenticación MFA, roles, sesiones, auditoría | Implementado |
 | 2 | Solicitudes, carga de documentos y visor seguro | Implementado |
 | 3 | Validación académica, observaciones y subsanación | Implementado |
-| 4 | Aprobación (SoD) | Pendiente |
+| 4 | Aprobación con MFA de operación crítica y segregación de funciones | Implementado |
 | 5 | Generación PDF + firma PAdES (SoftHSM, TSA de laboratorio) | Pendiente |
 | 6 | Entrega | Pendiente |
 | 7 | Verificador independiente | Pendiente |
@@ -108,3 +108,15 @@ Registro académico: **sustituto de laboratorio** (`RegistroAcademico`, datos si
 ### Pendientes conocidos del módulo 3
 
 - Notificación por correo al graduado cuando se le piden correcciones (hoy la ve en el semáforo del portal): módulo de entrega y notificaciones.
+
+## Módulo 4 – Controles y evidencia
+
+Según el flujo aprobado (diagrama general), el certificador **aprueba** o **devuelve con motivo** para subsanación; la devolución no es un rechazo definitivo.
+
+| Control | Riesgo que mitiga | Implementación | Prueba (`test/aprobacion.e2e.spec.ts`) |
+|---|---|---|---|
+| MFA de operación crítica: cada decisión exige un código TOTP nuevo (anti-replay, bloqueo por fallos) | Sesión robada o equipo desatendido | `AuthService.verificarMfaOperacion` | «sin código MFA o con uno incorrecto», «no acepta el mismo código» |
+| Segregación de funciones: quien intervino como graduado u operador no decide, aunque cambie de rol | Una persona registra y aprueba | `AprobacionService.verificarSegregacion` | «quien revisó… no puede aprobarlo», «graduado no puede aprobar», «operador intentando aprobar» |
+| La validación académica se repite al decidir; si falla, no se aprueba | Aprobar con datos de origen cambiados o incumplidos | `aprobar()` | «no se puede aprobar si la validación falla» |
+| Evidencia de la decisión: certificador, validación usada, paso MFA, motivo | No repudio | Tabla `Aprobacion` + auditoría `EMISION_APROBADA/DEVUELTA` | «deja evidencia de la decisión» |
+| Límite estricto de intentos en operaciones críticas | Fuerza bruta del código MFA | `@Throttle` 10/min | — |

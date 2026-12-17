@@ -30,8 +30,9 @@ const TOUR_OPERADOR = [
 ];
 const TOUR_CERTIFICADOR = [
   { target: 'ver-0', title: 'Visor seguro', body: 'Puede consultar los documentos aceptados por el operador, sin descarga y con su identidad como marca de agua.' },
-  { target: 'tab-validacion', title: 'Validación académica', body: 'Compruebe que todas las reglas se cumplen antes de decidir.' },
-  { target: 'tab-seguimiento', title: 'Seguimiento', body: 'Historial completo: quién revisó, qué se observó y cuándo.' },
+  { target: 'tab-validacion', title: 'Validación académica', body: 'Compruebe que todas las reglas se cumplen. Si alguna falla, el servidor no permite aprobar.' },
+  { target: 'acciones', title: 'Decidir', body: 'Apruebe la emisión o devuélvala con un motivo para que el graduado la subsane. Cada decisión pide un código MFA nuevo y queda registrada.', action: 'Pulse «Aprobar emisión» o «Devolver».' },
+  { target: 'tab-seguimiento', title: 'Seguimiento', body: 'Historial completo: quién revisó, qué se observó, quién decidió y cuándo.' },
 ];
 
 type Accion = 'correcciones' | 'aprobacion' | 'enviar' | 'reenviar';
@@ -55,6 +56,9 @@ export function ExpedienteDrawer({ id, role, onClose, onChanged }: { id: string;
   const [accion, setAccion] = useState<Accion | null>(null);
   const [textoModal, setTextoModal] = useState<TextoModal | null>(null);
   const [texto, setTexto] = useState('');
+  const [decision, setDecision] = useState<'aprobar' | 'devolver' | null>(null);
+  const [codigoMfa, setCodigoMfa] = useState('');
+  const [motivo, setMotivo] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
   const pendingTipo = useRef('');
 
@@ -75,6 +79,7 @@ export function ExpedienteDrawer({ id, role, onClose, onChanged }: { id: string;
   const editable = esGraduado && exp && (exp.estado === 'BORRADOR' || exp.estado === 'PENDIENTE_DOCUMENTACION');
   const revisando = esOperador && exp?.estado === 'EN_REVISION';
   const corrigiendo = esGraduado && exp?.estado === 'PENDIENTE_DOCUMENTACION';
+  const decidiendo = role === 'CERTIFICADOR' && exp?.estado === 'PENDIENTE_APROBACION';
 
   /** Ejecuta una acción del servidor, muestra el resultado y recarga. */
   async function run(fn: () => Promise<unknown>, ok: string) {
@@ -136,6 +141,24 @@ export function ExpedienteDrawer({ id, role, onClose, onChanged }: { id: string;
           ? await run(() => apiSend('POST', `/expedientes/${id}/observaciones`, { texto: t }), 'Observación registrada.')
           : await run(() => apiSend('POST', `/observaciones/${textoModal.obs.id}/responder`, { texto: t }), 'Respuesta enviada.');
     if (ok) setTextoModal(null);
+  }
+
+  function abrirDecision(d: 'aprobar' | 'devolver') {
+    setCodigoMfa('');
+    setMotivo('');
+    setError('');
+    setDecision(d);
+  }
+
+  async function confirmarDecision(e: FormEvent) {
+    e.preventDefault();
+    if (!decision) return;
+    const ok =
+      decision === 'aprobar'
+        ? await run(() => apiSend('POST', `/expedientes/${id}/aprobar`, { codigoMfa }), 'Emisión aprobada. El certificado pasa a generación.')
+        : await run(() => apiSend('POST', `/expedientes/${id}/devolver`, { codigoMfa, motivo: motivo.trim() }), 'Expediente devuelto al graduado con el motivo indicado.');
+    if (ok) setDecision(null);
+    else setCodigoMfa('');
   }
 
   if (!exp) {
@@ -260,6 +283,13 @@ export function ExpedienteDrawer({ id, role, onClose, onChanged }: { id: string;
               </>
             )}
             {corrigiendo && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => setAccion('reenviar')}>Reenviar a revisión</button>}
+            {decidiendo && (
+              <>
+                <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => abrirDecision('devolver')}>Devolver</button>
+                <button type="button" className="btn btn-primary" disabled={busy || !exp.validacion?.aprobada} onClick={() => abrirDecision('aprobar')}>Aprobar emisión</button>
+                {!exp.validacion?.aprobada && <span className="hint">No se puede aprobar: hay requisitos académicos incumplidos.</span>}
+              </>
+            )}
             {revisando && (
               <>
                 <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setAccion('correcciones')}>Solicitar correcciones</button>
@@ -295,7 +325,27 @@ export function ExpedienteDrawer({ id, role, onClose, onChanged }: { id: string;
         )
       )}
 
-      {tab === 'seguimiento' && <Semaforo exp={exp} />}
+      {tab === 'seguimiento' && (
+        <>
+          <Semaforo exp={exp} />
+          {exp.aprobaciones.length > 0 && (
+            <>
+              <h3 className="semaforo-sub" style={{ marginTop: 16 }}>Decisiones del certificador</h3>
+              <ul className="timeline">
+                {exp.aprobaciones.map((a, i) => (
+                  <li key={i}>
+                    <span className={`dot ${a.decision === 'APROBADO' ? 'luz-verde' : 'luz-rojo'}`} aria-hidden="true" />
+                    <div>
+                      <strong>{a.decision === 'APROBADO' ? 'Aprobado' : 'Devuelto'}</strong> <span className="muted">· {fmtFecha(a.at)} · {a.certificador.fullName}</span>
+                      {a.motivo && <div>{a.motivo}</div>}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </>
+      )}
 
       <Modal
         open={accion !== null}
@@ -330,6 +380,57 @@ export function ExpedienteDrawer({ id, role, onClose, onChanged }: { id: string;
             <label htmlFor="texto">{textoModal?.tipo === 'responder' ? 'Su respuesta' : 'Motivo (lo verá el graduado)'}</label>
             <textarea id="texto" rows={4} maxLength={1000} value={texto} onChange={(e) => setTexto(e.target.value)} />
             <span className="hint">{texto.trim().length}/1000 · mínimo 5 caracteres</span>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={decision !== null}
+        title={decision === 'aprobar' ? 'Aprobar emisión del certificado' : 'Devolver para subsanación'}
+        onClose={() => setDecision(null)}
+        footer={
+          <>
+            <button type="button" className="btn btn-secondary" onClick={() => setDecision(null)} disabled={busy}>Cancelar</button>
+            <button
+              type="submit"
+              form="decision-form"
+              className={`btn ${decision === 'aprobar' ? 'btn-primary' : 'btn-danger'}`}
+              disabled={busy || codigoMfa.length !== 6 || (decision === 'devolver' && motivo.trim().length < 10)}
+            >
+              {busy ? 'Verificando…' : decision === 'aprobar' ? 'Aprobar' : 'Devolver'}
+            </button>
+          </>
+        }
+      >
+        <form id="decision-form" onSubmit={confirmarDecision}>
+          {error && decision && <div className="alert alert-error" role="alert">{error}</div>}
+          <p style={{ marginTop: 0 }}>
+            <strong>{exp.codigo}</strong> · {exp.graduado.fullName} · {TIPO_LABEL[exp.tipo]}
+          </p>
+          {decision === 'aprobar' && (
+            <div className="alert alert-info">
+              Requisitos académicos: {exp.validacion?.aprobada ? 'todos cumplidos' : 'incumplidos'}. La validación se repite en el servidor al aprobar.
+            </div>
+          )}
+          {decision === 'devolver' && (
+            <div className="field">
+              <label htmlFor="motivo">Motivo (lo verá el graduado)</label>
+              <textarea id="motivo" rows={3} maxLength={1000} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+              <span className="hint">Mínimo 10 caracteres.</span>
+            </div>
+          )}
+          <div className="field">
+            <label htmlFor="codigoMfa">Código MFA para confirmar</label>
+            <input
+              id="codigoMfa"
+              className="code-input"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={codigoMfa}
+              onChange={(e) => setCodigoMfa(e.target.value.replace(/\D/g, ''))}
+            />
+            <span className="hint">Operación crítica: use un código nuevo de su aplicación (no el que usó para iniciar sesión).</span>
           </div>
         </form>
       </Modal>

@@ -94,6 +94,7 @@ export interface ExpedienteDetalle {
   requisitos: Requisito[];
   observaciones: Observacion[];
   validacion: { at: string; aprobada: boolean; resultados: ResultadoRegla[] } | null;
+  aprobaciones: { decision: 'APROBADO' | 'DEVUELTO'; motivo: string | null; at: string; certificador: { fullName: string } }[];
 }
 
 export const TIPO_LABEL: Record<TipoExpediente, string> = {
