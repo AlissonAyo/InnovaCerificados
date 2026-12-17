@@ -5,3 +5,6 @@ coverage/
 .env
 *.log
 backend/storage/
+.next/
+next-env.d.ts
+*.tsbuildinfo
