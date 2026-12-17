@@ -36,7 +36,7 @@ Pruebas: `cd backend && npm test` (unitarias + integración contra PostgreSQL y 
 |---|---|---|
 | 1 | Autenticación MFA, roles, sesiones, auditoría | Implementado |
 | 2 | Solicitudes, carga de documentos y visor seguro | Implementado |
-| 3 | Validación y observaciones | Pendiente |
+| 3 | Validación académica, observaciones y subsanación | Implementado |
 | 4 | Aprobación (SoD) | Pendiente |
 | 5 | Generación PDF + firma PAdES (SoftHSM, TSA de laboratorio) | Pendiente |
 | 6 | Entrega | Pendiente |
@@ -89,5 +89,22 @@ Medidas solo disuasorias en el navegador (no cuentan como control): bloqueo de c
 ### Pendientes conocidos del módulo 2
 
 - Repositorio WORM real (Object Lock) y respaldos aislados: hoy es disco local cifrado.
-- Validación automática contra registros académicos y revisión del operador (aceptar/observar documentos): módulo 3.
 - Constancia digital verificable de recepción: se emitirá firmada cuando exista el módulo de firma (módulo 5).
+
+## Módulo 3 – Controles y evidencia
+
+Registro académico: **sustituto de laboratorio** (`RegistroAcademico`, datos sintéticos del seed) del sistema académico institucional. En producción se reemplaza por una integración de solo lectura.
+
+| Control | Riesgo que mitiga | Implementación | Prueba (`test/revision.e2e.spec.ts`) |
+|---|---|---|---|
+| Validación automática de créditos, prácticas, vinculación, idioma, obligaciones y acta | Emitir sin cumplir requisitos / datos manipulados | `validacion.service.ts` (cada ejecución se guarda) | «Validación automática…» (4 pruebas) |
+| Máquina de estados en servidor con transición atómica | Saltarse etapas, condiciones de carrera | `estado.ts` (`updateMany` condicionado al estado actual) | «rechaza acciones fuera del estado» |
+| Solo el operador asignado revisa; el certificador no modifica | Revisión por terceros, abuso de atribuciones | `RevisionService` + `@Roles` | «certificador fuera de sus atribuciones», «operador no asignado» |
+| El graduado no acepta sus propios documentos | Autoaprobación | `@Roles('OPERADOR')` | «el graduado no puede aceptar» |
+| Paso a aprobación solo con documentos aceptados y sin observaciones pendientes | Aprobación incompleta | `enviarAprobacion` | ciclo completo |
+| Las observaciones y respuestas no se borran; reemplazar un documento conserva la versión observada | Pérdida de evidencia | `Observacion`, versionado | ciclo completo |
+| Validación de longitud de textos | Entradas abusivas | `TextoDto` | «valida la longitud» |
+
+### Pendientes conocidos del módulo 3
+
+- Notificación por correo al graduado cuando se le piden correcciones (hoy la ve en el semáforo del portal): módulo de entrega y notificaciones.

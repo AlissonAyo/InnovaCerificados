@@ -239,3 +239,30 @@ tr.clickable:focus-visible td { background: #eff6ff; }
   .viewer { height: 100vh; border-radius: 0; }
   .toolbar input { min-width: 0; flex: 1; }
 }
+
+/* ---------- Módulo 3: revisión, observaciones y validación ---------- */
+.req-col { flex-direction: column; align-items: stretch; }
+.req-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.doc-aceptado { background: #dcfce7; color: #15803d; }
+.doc-observado { background: #fee2e2; color: #b91c1c; }
+.doc-pendiente { background: #fef9c3; color: #854d0e; }
+.obs-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.obs { border-left: 3px solid var(--border); background: var(--surface-2); padding: 8px 10px; border-radius: 6px; }
+.obs-abierta { border-left-color: #ef4444; }
+.obs-respondida { border-left-color: #eab308; }
+.obs-resuelta { border-left-color: #22c55e; opacity: 0.8; }
+.obs-estado { font-size: 11px; font-weight: 700; text-transform: uppercase; }
+.obs-resp { color: #334155; margin-top: 4px; }
+.obs-actions { display: flex; gap: 6px; margin-top: 6px; }
+.obs-actions:empty { display: none; }
+.section-head { display: flex; align-items: center; gap: 8px; margin: 18px 0 6px; }
+.section-head h3 { font-size: 14px; }
+.drawer-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+.drawer-actions:empty { display: none; }
+.field textarea { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font: inherit; resize: vertical; }
+.rules { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.rules li { display: flex; gap: 10px; align-items: flex-start; padding: 10px; border: 1px solid var(--border); border-radius: 8px; }
+.rules li > span:first-child { font-weight: 700; width: 18px; }
+.rules li.ok > span:first-child { color: var(--ok); }
+.rules li.fail { border-color: #fecaca; background: var(--danger-50); }
+.rules li.fail > span:first-child { color: var(--danger); }

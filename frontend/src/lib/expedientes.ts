@@ -60,6 +60,25 @@ export interface DocumentoInfo {
   reemplazadoAt: string | null;
 }
 
+export interface Observacion {
+  id: string;
+  documentoId: string | null;
+  texto: string;
+  estado: 'ABIERTA' | 'RESPONDIDA' | 'RESUELTA';
+  respuesta: string | null;
+  respondidaAt: string | null;
+  resueltaAt: string | null;
+  createdAt: string;
+  autor: { fullName: string };
+}
+
+export interface ResultadoRegla {
+  regla: string;
+  descripcion: string;
+  ok: boolean;
+  detalle: string;
+}
+
 export interface ExpedienteDetalle {
   id: string;
   codigo: string;
@@ -73,6 +92,8 @@ export interface ExpedienteDetalle {
   documentos: DocumentoInfo[];
   historial: { desde: Estado | null; hacia: Estado; nota: string | null; at: string; actor: { fullName: string; role: string } | null }[];
   requisitos: Requisito[];
+  observaciones: Observacion[];
+  validacion: { at: string; aprobada: boolean; resultados: ResultadoRegla[] } | null;
 }
 
 export const TIPO_LABEL: Record<TipoExpediente, string> = {
@@ -117,3 +138,5 @@ export const fmtFecha = (d: string | null) =>
   d ? new Date(d).toLocaleString('es-EC', { dateStyle: 'short', timeStyle: 'short' }) : '—';
 
 export const fmtTamano = (b: number) => (b < 1024 * 1024 ? `${Math.round(b / 1024)} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);
+
+export const OBS_LABEL: Record<Observacion['estado'], string> = { ABIERTA: 'Abierta', RESPONDIDA: 'Respondida', RESUELTA: 'Resuelta' };
