@@ -81,6 +81,13 @@ export class DocumentosService {
         },
         select: { id: true, tipoDocumento: true, version: true, paginas: true, sha256: true, estado: true },
       });
+      // Reemplazar un documento observado cuenta como respuesta a sus observaciones.
+      if (prev) {
+        await tx.observacion.updateMany({
+          where: { documentoId: prev.id, estado: 'ABIERTA' },
+          data: { estado: 'RESPONDIDA', respuesta: `Documento reemplazado por la versión ${doc.version}`, respondidaAt: new Date() },
+        });
+      }
       await this.audit.record(
         { actorId: s.userId, action: prev ? 'DOCUMENTO_REEMPLAZADO' : 'DOCUMENTO_SUBIDO', entityType: 'Documento', entityId: doc.id, ip, details: { expedienteId, tipoDocumento, sha256, version: doc.version } },
         tx,

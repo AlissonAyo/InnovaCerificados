@@ -20,6 +20,22 @@ async function main() {
     await prisma.user.upsert({ where: { email: u.email }, update: {}, create: { ...u, passwordHash } });
     console.log(`Usuario sintético listo: ${u.email} (${u.role})`);
   }
+  // Registro académico SINTÉTICO (sustituto de laboratorio del sistema académico institucional).
+  const graduado = await prisma.user.findUniqueOrThrow({ where: { email: 'graduado.demo@lab.espe.test' } });
+  const registros = [
+    // Cumple todo salvo idioma: debe presentar certificado externo.
+    { carrera: 'Ingeniería de Software', creditosAprobados: 135, creditosRequeridos: 135, practicasCompletas: true, vinculacionCompleta: true, idiomaInterno: false, sinObligaciones: true, fechaActa: new Date('2026-11-20') },
+    // Le faltan créditos: la validación lo marca y el certificador no podrá aprobar.
+    { carrera: 'Ingeniería Civil', creditosAprobados: 120, creditosRequeridos: 140, practicasCompletas: true, vinculacionCompleta: false, idiomaInterno: true, sinObligaciones: true, fechaActa: null },
+  ];
+  for (const r of registros) {
+    await prisma.registroAcademico.upsert({
+      where: { userId_carrera: { userId: graduado.id, carrera: r.carrera } },
+      update: r,
+      create: { ...r, userId: graduado.id },
+    });
+  }
+  console.log('Registros académicos sintéticos listos para graduado.demo');
 }
 
 main()

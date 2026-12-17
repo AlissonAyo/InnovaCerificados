@@ -34,12 +34,14 @@ model User {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
-  sessions          Session[]
-  expedientes       Expediente[]          @relation("ExpedienteGraduado")
-  asignados         Expediente[]          @relation("ExpedienteOperador")
-  documentosSubidos Documento[]
-  vistasDocumento   DocumentoVista[]
-  historialAcciones ExpedienteHistorial[]
+  sessions            Session[]
+  expedientes         Expediente[]          @relation("ExpedienteGraduado")
+  asignados           Expediente[]          @relation("ExpedienteOperador")
+  documentosSubidos   Documento[]
+  vistasDocumento     DocumentoVista[]
+  historialAcciones   ExpedienteHistorial[]
+  registrosAcademicos RegistroAcademico[]
+  observacionesAutor  Observacion[]         @relation("ObservacionAutor")
 
   @@index([role])
 }
@@ -124,8 +126,10 @@ model Expediente {
   createdAt  DateTime         @default(now())
   updatedAt  DateTime         @updatedAt
 
-  documentos Documento[]
-  historial  ExpedienteHistorial[]
+  documentos    Documento[]
+  historial     ExpedienteHistorial[]
+  observaciones Observacion[]
+  validaciones  ValidacionEjecucion[]
 
   @@index([graduadoId])
   @@index([operadorId, estado])
@@ -168,7 +172,8 @@ model Documento {
   /// Se conserva la versión anterior al reemplazar (no se borra evidencia).
   reemplazadoAt  DateTime?
 
-  vistas DocumentoVista[]
+  vistas        DocumentoVista[]
+  observaciones Observacion[]
 
   @@index([expedienteId, tipoDocumento])
 }
@@ -194,4 +199,63 @@ model DocumentoVista {
 model SecuenciaCodigo {
   anio   Int @id
   ultimo Int
+}
+
+// ---------------- Módulo 3: validación académica y observaciones ----------------
+
+/// SUSTITUTO DE LABORATORIO del sistema académico institucional (fuente oficial de créditos y requisitos).
+/// En producción esta información se consulta por integración, no se carga a mano.
+model RegistroAcademico {
+  id                  String    @id @default(uuid()) @db.Uuid
+  userId              String    @db.Uuid
+  user                User      @relation(fields: [userId], references: [id])
+  carrera             String
+  creditosAprobados   Int
+  creditosRequeridos  Int
+  practicasCompletas  Boolean
+  vinculacionCompleta Boolean
+  /// Suficiencia de idioma rendida en la universidad (si es false, se exige documento externo).
+  idiomaInterno       Boolean
+  sinObligaciones     Boolean
+  /// Fecha del acta de grado (necesaria para el título definitivo).
+  fechaActa           DateTime?
+  actualizadoAt       DateTime  @default(now())
+
+  @@unique([userId, carrera])
+}
+
+/// Resultado de cada ejecución de la validación automática (se conserva el historial).
+model ValidacionEjecucion {
+  id           String     @id @default(uuid()) @db.Uuid
+  expedienteId String     @db.Uuid
+  expediente   Expediente @relation(fields: [expedienteId], references: [id])
+  at           DateTime   @default(now())
+  aprobada     Boolean
+  resultados   Json
+
+  @@index([expedienteId, at])
+}
+
+enum EstadoObservacion {
+  ABIERTA
+  RESPONDIDA
+  RESUELTA
+}
+
+model Observacion {
+  id           String            @id @default(uuid()) @db.Uuid
+  expedienteId String            @db.Uuid
+  expediente   Expediente        @relation(fields: [expedienteId], references: [id])
+  documentoId  String?           @db.Uuid
+  documento    Documento?        @relation(fields: [documentoId], references: [id])
+  autorId      String            @db.Uuid
+  autor        User              @relation("ObservacionAutor", fields: [autorId], references: [id])
+  texto        String
+  estado       EstadoObservacion @default(ABIERTA)
+  respuesta    String?
+  respondidaAt DateTime?
+  resueltaAt   DateTime?
+  createdAt    DateTime          @default(now())
+
+  @@index([expedienteId, estado])
 }

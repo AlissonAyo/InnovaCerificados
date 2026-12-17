@@ -5,6 +5,8 @@ import { SessionContext } from '../common/security/decorators';
 import { PrismaService } from '../prisma/prisma.service';
 import { alcanceExpedientes } from './acceso';
 import { CARRERAS, ESTADOS_ABIERTOS, REQUISITOS } from './catalogo';
+import { transicionar } from './estado';
+import { ValidacionService } from './validacion.service';
 
 export interface ListQuery {
   estado?: EstadoExpediente;
@@ -29,7 +31,11 @@ const DOC_PUBLIC_SELECT = {
 
 @Injectable()
 export class ExpedientesService {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly validacion: ValidacionService,
+  ) {}
 
   async crear(s: SessionContext, tipo: TipoExpediente, carrera: string, ip: string | null) {
     if (!(CARRERAS as readonly string[]).includes(carrera)) throw new BadRequestException('Carrera no válida');
@@ -116,10 +122,16 @@ export class ExpedientesService {
           select: DOC_PUBLIC_SELECT,
         },
         historial: { orderBy: { at: 'asc' }, select: { desde: true, hacia: true, nota: true, at: true, actor: { select: { fullName: true, role: true } } } },
+        observaciones: {
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, documentoId: true, texto: true, estado: true, respuesta: true, respondidaAt: true, resueltaAt: true, createdAt: true, autor: { select: { fullName: true } } },
+        },
+        validaciones: { orderBy: { at: 'desc' }, take: 1, select: { at: true, aprobada: true, resultados: true } },
       },
     });
     if (!exp) throw new NotFoundException('Expediente no encontrado');
-    return { ...exp, requisitos: REQUISITOS[exp.tipo] };
+    const { validaciones, ...rest } = exp;
+    return { ...rest, validacion: validaciones[0] ?? null, requisitos: REQUISITOS[exp.tipo] };
   }
 
   /** El graduado envía la solicitud: se comprueban los documentos obligatorios y se asigna un operador. */
@@ -137,20 +149,19 @@ export class ExpedientesService {
         throw new BadRequestException(`Faltan documentos obligatorios: ${faltantes.map((f) => f.nombre).join(', ')}`);
       }
       const operadorId = await this.elegirOperador(tx);
-      const updated = await tx.expediente.update({
-        where: { id },
-        data: {
-          estado: 'RECIBIDO',
-          enviadoAt: new Date(),
-          operadorId,
-          historial: { create: { desde: 'BORRADOR', hacia: 'RECIBIDO', actorId: s.userId, nota: 'Solicitud enviada por el graduado' } },
-        },
-      });
+      await transicionar(tx, id, 'BORRADOR', 'RECIBIDO', s.userId, 'Solicitud enviada por el graduado', { enviadoAt: new Date(), operadorId });
+      // Validación automática contra el registro académico; luego pasa a revisión humana.
+      await transicionar(tx, id, 'RECIBIDO', 'EN_VALIDACION', null, 'Validación automática iniciada');
+      const v = await this.validacion.ejecutar(tx, id);
+      await transicionar(
+        tx, id, 'EN_VALIDACION', 'EN_REVISION', null,
+        v.aprobada ? 'Validación automática sin observaciones' : 'Validación automática con requisitos por revisar',
+      );
       await this.audit.record(
-        { actorId: s.userId, action: 'EXPEDIENTE_ENVIADO', entityType: 'Expediente', entityId: id, ip, details: { operadorId } },
+        { actorId: s.userId, action: 'EXPEDIENTE_ENVIADO', entityType: 'Expediente', entityId: id, ip, details: { operadorId, validacionAprobada: v.aprobada } },
         tx,
       );
-      return updated;
+      return tx.expediente.findUniqueOrThrow({ where: { id } });
     });
   }
 

@@ -67,18 +67,18 @@ describe('Solicitud del graduado', () => {
     expect(r.body.message).toMatch(/Documento de identidad/);
   });
 
-  it('envía la solicitud, asigna un operador activo y bloquea nuevas cargas', async () => {
+  it('envía la solicitud, la valida automáticamente, asigna un operador activo y bloquea nuevas cargas', async () => {
     const g = await loggedIn(app, prisma);
     const id = await nuevoExpediente(g.c);
     expect((await subirCedula(g.c, id)).status).toBe(201);
     const r = await g.c.post(`/api/expedientes/${id}/enviar`);
     expect(r.status).toBe(200);
-    expect(r.body.estado).toBe('RECIBIDO');
+    expect(r.body.estado).toBe('EN_REVISION');
     const op = await prisma.user.findUniqueOrThrow({ where: { id: r.body.operadorId } });
     expect(op.role).toBe('OPERADOR');
     expect((await subirCedula(g.c, id)).status).toBe(409);
     const d = await g.c.get(`/api/expedientes/${id}`);
-    expect(d.body.historial.map((h: { hacia: string }) => h.hacia)).toEqual(['BORRADOR', 'RECIBIDO']);
+    expect(d.body.historial.map((h: { hacia: string }) => h.hacia)).toEqual(['BORRADOR', 'RECIBIDO', 'EN_VALIDACION', 'EN_REVISION']);
   });
 });
 
