@@ -4,6 +4,10 @@ export interface AppConfig {
   port: number;
   dataEncryptionKey: Buffer;
   isProduction: boolean;
+  /** Carpeta del repositorio documental cifrado (en producción: almacenamiento WORM, Zona 6). */
+  storageDir: string;
+  clamavHost: string;
+  clamavPort: number;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -21,6 +25,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     port: Number(env.PORT ?? 4000),
     dataEncryptionKey: key,
     isProduction: nodeEnv === 'production',
+    storageDir: env.STORAGE_DIR ?? 'storage',
+    clamavHost: env.CLAMAV_HOST ?? '127.0.0.1',
+    clamavPort: Number(env.CLAMAV_PORT ?? 3310),
   };
 }
 

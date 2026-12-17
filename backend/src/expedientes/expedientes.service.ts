@@ -1,0 +1,167 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { EstadoExpediente, Prisma, TipoExpediente } from '@prisma/client';
+import { AuditService } from '../audit/audit.service';
+import { SessionContext } from '../common/security/decorators';
+import { PrismaService } from '../prisma/prisma.service';
+import { alcanceExpedientes } from './acceso';
+import { CARRERAS, ESTADOS_ABIERTOS, REQUISITOS } from './catalogo';
+
+export interface ListQuery {
+  estado?: EstadoExpediente;
+  q?: string;
+  page: number;
+  pageSize: number;
+}
+
+const DOC_PUBLIC_SELECT = {
+  id: true,
+  tipoDocumento: true,
+  nombreOriginal: true,
+  mimeType: true,
+  tamano: true,
+  paginas: true,
+  version: true,
+  estado: true,
+  sha256: true,
+  subidoAt: true,
+  reemplazadoAt: true,
+} satisfies Prisma.DocumentoSelect;
+
+@Injectable()
+export class ExpedientesService {
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+
+  async crear(s: SessionContext, tipo: TipoExpediente, carrera: string, ip: string | null) {
+    if (!(CARRERAS as readonly string[]).includes(carrera)) throw new BadRequestException('Carrera no válida');
+    return this.prisma.$transaction(async (tx) => {
+      // Serializa por graduado para que dos peticiones simultáneas no creen duplicados.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${s.userId}))`;
+      const abierto = await tx.expediente.findFirst({
+        where: { graduadoId: s.userId, tipo, estado: { in: ESTADOS_ABIERTOS } },
+        select: { codigo: true },
+      });
+      if (abierto) throw new ConflictException(`Ya tiene un trámite abierto de este tipo (${abierto.codigo})`);
+      const anio = new Date().getFullYear();
+      const [{ ultimo }] = await tx.$queryRaw<{ ultimo: number }[]>`
+        INSERT INTO "SecuenciaCodigo" (anio, ultimo) VALUES (${anio}, 1)
+        ON CONFLICT (anio) DO UPDATE SET ultimo = "SecuenciaCodigo".ultimo + 1
+        RETURNING ultimo`;
+      const codigo = `EXP-${anio}-${String(ultimo).padStart(6, '0')}`;
+      const exp = await tx.expediente.create({
+        data: {
+          codigo,
+          tipo,
+          carrera,
+          graduadoId: s.userId,
+          historial: { create: { hacia: 'BORRADOR', actorId: s.userId, nota: 'Solicitud creada' } },
+        },
+      });
+      await this.audit.record(
+        { actorId: s.userId, action: 'EXPEDIENTE_CREADO', entityType: 'Expediente', entityId: exp.id, ip, details: { codigo, tipo } },
+        tx,
+      );
+      return exp;
+    });
+  }
+
+  async listar(s: SessionContext, q: ListQuery) {
+    const where: Prisma.ExpedienteWhereInput = {
+      AND: [
+        alcanceExpedientes(s),
+        q.estado ? { estado: q.estado } : {},
+        q.q
+          ? {
+              OR: [
+                { codigo: { contains: q.q, mode: 'insensitive' } },
+                // El graduado busca en lo suyo; el personal puede buscar por nombre del graduado.
+                ...(s.role !== 'GRADUADO' ? [{ graduado: { fullName: { contains: q.q, mode: 'insensitive' as const } } }] : []),
+              ],
+            }
+          : {},
+      ],
+    };
+    const [total, items] = await this.prisma.$transaction([
+      this.prisma.expediente.count({ where }),
+      this.prisma.expediente.findMany({
+        where,
+        orderBy: { updatedAt: 'desc' },
+        skip: (q.page - 1) * q.pageSize,
+        take: q.pageSize,
+        select: {
+          id: true,
+          codigo: true,
+          tipo: true,
+          carrera: true,
+          estado: true,
+          enviadoAt: true,
+          updatedAt: true,
+          graduado: { select: { fullName: true } },
+          _count: { select: { documentos: { where: { reemplazadoAt: null } } } },
+        },
+      }),
+    ]);
+    return { total, page: q.page, pageSize: q.pageSize, items };
+  }
+
+  async detalle(s: SessionContext, id: string) {
+    const exp = await this.prisma.expediente.findFirst({
+      where: { AND: [{ id }, alcanceExpedientes(s)] },
+      include: {
+        graduado: { select: { fullName: true, email: true } },
+        operador: { select: { fullName: true } },
+        documentos: {
+          // El graduado ve las versiones vigentes; el personal también el historial.
+          where: s.role === 'GRADUADO' ? { reemplazadoAt: null } : {},
+          orderBy: [{ tipoDocumento: 'asc' }, { version: 'desc' }],
+          select: DOC_PUBLIC_SELECT,
+        },
+        historial: { orderBy: { at: 'asc' }, select: { desde: true, hacia: true, nota: true, at: true, actor: { select: { fullName: true, role: true } } } },
+      },
+    });
+    if (!exp) throw new NotFoundException('Expediente no encontrado');
+    return { ...exp, requisitos: REQUISITOS[exp.tipo] };
+  }
+
+  /** El graduado envía la solicitud: se comprueban los documentos obligatorios y se asigna un operador. */
+  async enviar(s: SessionContext, id: string, ip: string | null) {
+    return this.prisma.$transaction(async (tx) => {
+      const exp = await tx.expediente.findFirst({
+        where: { id, graduadoId: s.userId },
+        include: { documentos: { where: { reemplazadoAt: null }, select: { tipoDocumento: true } } },
+      });
+      if (!exp) throw new NotFoundException('Expediente no encontrado');
+      if (exp.estado !== 'BORRADOR') throw new ConflictException('La solicitud ya fue enviada');
+      const presentes = new Set(exp.documentos.map((d) => d.tipoDocumento));
+      const faltantes = REQUISITOS[exp.tipo].filter((r) => r.obligatorio && !presentes.has(r.codigo));
+      if (faltantes.length) {
+        throw new BadRequestException(`Faltan documentos obligatorios: ${faltantes.map((f) => f.nombre).join(', ')}`);
+      }
+      const operadorId = await this.elegirOperador(tx);
+      const updated = await tx.expediente.update({
+        where: { id },
+        data: {
+          estado: 'RECIBIDO',
+          enviadoAt: new Date(),
+          operadorId,
+          historial: { create: { desde: 'BORRADOR', hacia: 'RECIBIDO', actorId: s.userId, nota: 'Solicitud enviada por el graduado' } },
+        },
+      });
+      await this.audit.record(
+        { actorId: s.userId, action: 'EXPEDIENTE_ENVIADO', entityType: 'Expediente', entityId: id, ip, details: { operadorId } },
+        tx,
+      );
+      return updated;
+    });
+  }
+
+  /** Asignación al operador activo con menos trámites abiertos (reparto equitativo). */
+  private async elegirOperador(tx: Prisma.TransactionClient): Promise<string | null> {
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      SELECT u.id FROM "User" u
+      LEFT JOIN "Expediente" e ON e."operadorId" = u.id
+        AND e.estado IN ('RECIBIDO','EN_VALIDACION','PENDIENTE_DOCUMENTACION','EN_REVISION')
+      WHERE u.role = 'OPERADOR' AND u.active = true
+      GROUP BY u.id ORDER BY COUNT(e.id) ASC, u.id ASC LIMIT 1`;
+    return rows[0]?.id ?? null;
+  }
+}

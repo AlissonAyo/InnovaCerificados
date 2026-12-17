@@ -34,7 +34,12 @@ model User {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
-  sessions Session[]
+  sessions          Session[]
+  expedientes       Expediente[]          @relation("ExpedienteGraduado")
+  asignados         Expediente[]          @relation("ExpedienteOperador")
+  documentosSubidos Documento[]
+  vistasDocumento   DocumentoVista[]
+  historialAcciones ExpedienteHistorial[]
 
   @@index([role])
 }
@@ -73,4 +78,120 @@ model AuditEvent {
 
   @@index([actorId])
   @@index([action])
+}
+
+// ---------------- Módulo 2: expedientes, documentos y visor seguro ----------------
+
+/// Documentos distintos con reglas distintas (matriz legal, sección 1).
+enum TipoExpediente {
+  CERTIFICADO_PROVISIONAL
+  TITULO_DEFINITIVO
+}
+
+/// Estados del semáforo del trámite.
+enum EstadoExpediente {
+  BORRADOR
+  RECIBIDO
+  EN_VALIDACION
+  PENDIENTE_DOCUMENTACION
+  EN_REVISION
+  PENDIENTE_APROBACION
+  APROBADO
+  RECHAZADO
+  EN_GENERACION
+  EMITIDO
+  DISPONIBLE
+}
+
+enum EstadoDocumento {
+  PENDIENTE
+  ACEPTADO
+  OBSERVADO
+}
+
+model Expediente {
+  id         String           @id @default(uuid()) @db.Uuid
+  /// Código de seguimiento visible para el graduado (no revela datos personales).
+  codigo     String           @unique
+  tipo       TipoExpediente
+  carrera    String
+  estado     EstadoExpediente @default(BORRADOR)
+  graduadoId String           @db.Uuid
+  graduado   User             @relation("ExpedienteGraduado", fields: [graduadoId], references: [id])
+  operadorId String?          @db.Uuid
+  operador   User?            @relation("ExpedienteOperador", fields: [operadorId], references: [id])
+  enviadoAt  DateTime?
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  documentos Documento[]
+  historial  ExpedienteHistorial[]
+
+  @@index([graduadoId])
+  @@index([operadorId, estado])
+}
+
+/// Historial del semáforo: cada cambio de estado con responsable y fecha.
+model ExpedienteHistorial {
+  id           String            @id @default(uuid()) @db.Uuid
+  expedienteId String            @db.Uuid
+  expediente   Expediente        @relation(fields: [expedienteId], references: [id])
+  desde        EstadoExpediente?
+  hacia        EstadoExpediente
+  actorId      String?           @db.Uuid
+  actor        User?             @relation(fields: [actorId], references: [id])
+  nota         String?
+  at           DateTime          @default(now())
+
+  @@index([expedienteId])
+}
+
+model Documento {
+  id             String          @id @default(uuid()) @db.Uuid
+  expedienteId   String          @db.Uuid
+  expediente     Expediente      @relation(fields: [expedienteId], references: [id])
+  tipoDocumento  String
+  /// Nombre original saneado (solo informativo; el archivo se guarda con un identificador aleatorio).
+  nombreOriginal String
+  mimeType       String
+  tamano         Int
+  /// SHA-256 del archivo original (integridad).
+  sha256         String
+  /// Ruta interna del archivo cifrado; nunca se expone al cliente.
+  storageKey     String          @unique
+  paginas        Int
+  version        Int
+  estado         EstadoDocumento @default(PENDIENTE)
+  subidoPorId    String          @db.Uuid
+  subidoPor      User            @relation(fields: [subidoPorId], references: [id])
+  subidoAt       DateTime        @default(now())
+  /// Se conserva la versión anterior al reemplazar (no se borra evidencia).
+  reemplazadoAt  DateTime?
+
+  vistas DocumentoVista[]
+
+  @@index([expedienteId, tipoDocumento])
+}
+
+/// Sesión de visualización de corta duración en el visor seguro (quién, qué, cuándo, cuánto tiempo).
+model DocumentoVista {
+  id            String    @id @default(uuid()) @db.Uuid
+  documentoId   String    @db.Uuid
+  documento     Documento @relation(fields: [documentoId], references: [id])
+  userId        String    @db.Uuid
+  user          User      @relation(fields: [userId], references: [id])
+  ip            String?
+  inicio        DateTime  @default(now())
+  expiraAt      DateTime
+  fin           DateTime?
+  paginasVistas Int[]     @default([])
+
+  @@index([documentoId])
+  @@index([userId])
+}
+
+/// Secuencia anual para los códigos de seguimiento.
+model SecuenciaCodigo {
+  anio   Int @id
+  ultimo Int
 }

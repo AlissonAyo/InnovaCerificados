@@ -17,5 +17,15 @@ services:
       timeout: 3s
       retries: 20
 
+  # Antimalware de los documentos subidos (equivale a «Anti-Malware / Sandbox CDR» de la Zona 2).
+  clamav:
+    image: clamav/clamav:1.4
+    container_name: certificados-clamav
+    ports:
+      - "127.0.0.1:3310:3310"
+    volumes:
+      - clamav-db:/var/lib/clamav
+
 volumes:
   db-data:
+  clamav-db:

@@ -7,6 +7,12 @@ import { AuthService } from './auth/auth.service';
 import { SessionService } from './auth/session.service';
 import { RolesGuard, SessionGuard } from './common/security/guards';
 import { APP_CONFIG, loadConfig } from './config';
+import { AntimalwareService } from './documentos/antimalware.service';
+import { DocumentosService } from './documentos/documentos.service';
+import { FileVaultService } from './documentos/file-vault.service';
+import { RendererService } from './documentos/renderer.service';
+import { ExpedientesController } from './expedientes/expedientes.controller';
+import { ExpedientesService } from './expedientes/expedientes.service';
 import { PrismaModule } from './prisma/prisma.service';
 
 @Module({
@@ -16,11 +22,16 @@ import { PrismaModule } from './prisma/prisma.service';
     PrismaModule,
     AuditModule,
   ],
-  controllers: [AuthController],
+  controllers: [AuthController, ExpedientesController],
   providers: [
     { provide: APP_CONFIG, useFactory: () => loadConfig() },
     SessionService,
     AuthService,
+    ExpedientesService,
+    DocumentosService,
+    FileVaultService,
+    AntimalwareService,
+    RendererService,
     // Orden: límite de peticiones → sesión/MFA/CSRF → roles.
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: SessionGuard },
