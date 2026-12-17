@@ -8,13 +8,6 @@ import { ReportesService } from './reportes.service';
 export class ReportesController {
   constructor(private readonly reportes: ReportesService) {}
 
-  /** Indicadores institucionales (Registro y Secretaría). */
-  @Roles('CERTIFICADOR')
-  @Get('reportes/indicadores')
-  indicadores() {
-    return this.reportes.indicadores();
-  }
-
   /** Cada graduado ve quién accedió a sus documentos (derecho de acceso, LOPDP). */
   @Roles('GRADUADO')
   @Get('mis-accesos')

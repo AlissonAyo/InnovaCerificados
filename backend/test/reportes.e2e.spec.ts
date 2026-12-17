@@ -1,10 +1,9 @@
-// Módulo 9: indicadores, transparencia de accesos (LOPDP), auditoría y mínimo privilegio en la base de datos.
+// Módulo 9: transparencia de accesos (LOPDP) y mínimo privilegio en la base de datos.
 import { INestApplication } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { EmisionService } from '../src/emision/emision.service';
 import { PrismaService } from '../src/prisma/prisma.service';
-import { percentil } from '../src/reportes/reportes.service';
 import { codigoMfa, createApp, loggedIn } from './helpers';
 
 let app: INestApplication;
@@ -26,14 +25,8 @@ afterAll(async () => {
   await app.close();
 });
 
-describe('Indicadores (matriz legal, sección 10)', () => {
-  it('percentil por rango más cercano', () => {
-    expect(percentil([], 95)).toBeNull();
-    expect(percentil([0, 0, 1, 2, 5], 95)).toBe(5);
-    expect(percentil([0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 9], 95)).toBe(1);
-  });
-
-  it('el certificador obtiene los indicadores y la integridad de la auditoría; otros roles no', async () => {
+describe('Accesos a mis datos (LOPDP)', () => {
+  it('el graduado ve quién consultó sus documentos en el visor seguro', async () => {
     const g = await loggedIn(app, prisma, 'GRADUADO');
     const o = await loggedIn(app, prisma, 'OPERADOR');
     const cert = await loggedIn(app, prisma, 'CERTIFICADOR');
@@ -56,17 +49,7 @@ describe('Indicadores (matriz legal, sección 10)', () => {
     await cert.c.post(`/api/expedientes/${exp.id}/aprobar`, { codigoMfa: await codigoMfa(prisma, cert) });
     await app.get(EmisionService).procesarExpediente(exp.id);
 
-    const r = await cert.c.get('/api/reportes/indicadores');
-    expect(r.status).toBe(200);
-    const codigos = r.body.indicadores.map((i: { codigo: string }) => i.codigo);
-    expect(codigos).toEqual(['PROVISIONAL_1_DIA', 'REGISTRO_10_DIAS', 'ENTREGA_DIGITAL_95', 'FIRMADOS_AUDITADOS_100']);
-    const firmados = r.body.indicadores.find((i: { codigo: string }) => i.codigo === 'FIRMADOS_AUDITADOS_100');
-    expect(firmados.cumple).toBe(true);
-    expect(r.body.auditoria.integra).toBe(true);
-    expect(r.body.expedientesPorEstado.DISPONIBLE).toBeGreaterThanOrEqual(1);
-
-    expect((await o.c.get('/api/reportes/indicadores')).status).toBe(403);
-    expect((await g.c.get('/api/reportes/indicadores')).status).toBe(403);
+    expect((await o.c.get('/api/mis-accesos')).status).toBe(403);
 
     const accesos = (await g.c.get('/api/mis-accesos')).body;
     expect(accesos[0]).toMatchObject({ rol: 'OPERADOR', paginas: [1], expediente: exp.codigo });

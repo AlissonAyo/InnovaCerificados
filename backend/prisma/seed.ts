@@ -55,6 +55,23 @@ async function main() {
     create: { ...regCarla, userId: pendiente.id },
   });
   console.log('Graduada pendiente de activación lista: carla.pendiente@lab.espe.test (cédula 1700000002)');
+
+  // Más graduados del registro académico SIN cuenta, para pruebas manuales de activación y emisión.
+  const pendientes = [
+    { email: 'elena.prueba@lab.espe.test', fullName: 'Elena Prueba (sintético)', cedula: '1750000003', carrera: 'Ingeniería de Software' },
+    { email: 'felipe.prueba@lab.espe.test', fullName: 'Felipe Prueba (sintético)', cedula: '1750000004', carrera: 'Ingeniería en Tecnologías de la Información' },
+    { email: 'gabriela.prueba@lab.espe.test', fullName: 'Gabriela Prueba (sintético)', cedula: '1750000005', carrera: 'Ingeniería Civil' },
+  ];
+  for (const p of pendientes) {
+    const u = await prisma.user.upsert({
+      where: { email: p.email },
+      update: {},
+      create: { email: p.email, fullName: p.fullName, role: 'GRADUADO', cedula: p.cedula, passwordHash: SIN_CONTRASENA },
+    });
+    const reg = { carrera: p.carrera, creditosAprobados: 140, creditosRequeridos: 140, practicasCompletas: true, vinculacionCompleta: true, idiomaInterno: true, sinObligaciones: true, fechaActa: new Date('2026-12-01') };
+    await prisma.registroAcademico.upsert({ where: { userId_carrera: { userId: u.id, carrera: p.carrera } }, update: reg, create: { ...reg, userId: u.id } });
+    console.log(`Graduado pendiente de activación: ${p.email} (cédula ${p.cedula})`);
+  }
 }
 
 main()

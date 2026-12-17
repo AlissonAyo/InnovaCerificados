@@ -374,6 +374,10 @@ model Certificado {
   certificadoHuella  String
   certificadoSujeto  String
   selloTiempo        DateTime
+  /// Datos impresos en el QR (código|nombre|cédula|fecha) y su sello ECDSA del HSM: un QR fabricado no lo tiene.
+  qrDatos            String?
+  qrSello            String?
+  qrCertificadoPem   String?
   estado             EstadoCertificado @default(VIGENTE)
   emitidoAt          DateTime          @default(now())
 

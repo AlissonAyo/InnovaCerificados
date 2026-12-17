@@ -7,7 +7,8 @@ import { HelpButton } from './tour/HelpButton';
 
 type Resultado =
   | 'VALIDO' | 'ALTERADO' | 'SIN_FIRMA' | 'NO_ENCONTRADO' | 'NO_COINCIDE_REGISTRO'
-  | 'QR_NO_CORRESPONDE' | 'REVOCADO' | 'SUSTITUIDO' | 'NO_VERIFICABLE' | 'REGISTRADO';
+  | 'QR_NO_CORRESPONDE' | 'REVOCADO' | 'SUSTITUIDO' | 'NO_VERIFICABLE' | 'REGISTRADO'
+  | 'QR_AUTENTICO' | 'QR_FALSIFICADO';
 
 interface Registro {
   tipo: string;
@@ -28,6 +29,7 @@ interface Respuesta {
   aviso?: string;
   sha256?: string;
   registro: Registro | null;
+  qr?: { codigo: string; nombre: string; cedula: string; fecha: string; selloValido: boolean } | null;
   firma?: { firmante: string | null; algoritmoHash: string | null; selloTiempo: string | null; integra: boolean; coberturaCompleta: boolean; certificadoRevocado: boolean | null } | null;
 }
 
@@ -42,10 +44,15 @@ const VISTA: Record<Resultado, { titulo: string; clase: string; icono: string }>
   REVOCADO: { titulo: 'CERTIFICADO REVOCADO', clase: 'warn', icono: '⚠' },
   SUSTITUIDO: { titulo: 'CERTIFICADO SUSTITUIDO', clase: 'warn', icono: '⚠' },
   NO_VERIFICABLE: { titulo: 'VERIFICACIÓN NO DISPONIBLE', clase: 'neutral', icono: '…' },
+  QR_AUTENTICO: { titulo: 'QR AUTÉNTICO', clase: 'ok', icono: '✔' },
+  QR_FALSIFICADO: { titulo: 'QR FALSIFICADO O ALTERADO', clase: 'bad', icono: '✖' },
 };
 
+/** El QR sellado empieza con esta línea (ver backend/src/emision/sello-qr.ts). */
+const QR_SELLADO = 'CERTIFICADO ACADEMICO - LABORATORIO';
+
 const TOUR = [
-  { target: 'v-codigo', title: 'Código o QR', body: 'Escanee el QR del documento o escriba su código de verificación. Esto solo consulta el registro institucional: un QR puede copiarse.', action: 'Escriba el código y pulse «Consultar».' },
+  { target: 'v-codigo', title: 'Código o QR', body: 'Escanee el QR del certificado (o pegue su contenido) o escriba el código. El QR trae nombre, cédula y fecha con un sello digital de la universidad: si alguien fabrica o cambia el QR, el sello no coincide y se marca como falsificado.', action: 'Pulse «Escanear QR» o escriba el código.' },
   { target: 'v-archivo', title: 'Verificar el PDF', body: 'Suba el PDF que recibió. Se comprueban la firma electrónica, el sello de tiempo, que no fue modificado, que coincide con el registro y que está vigente. El archivo no se guarda.', action: 'Arrastre el PDF o pulse «Elegir PDF».' },
   { target: 'v-resultado', title: 'Resultado', body: 'Verde: válido. Rojo: alterado, sin firma o no coincide. Ámbar: revocado o sustituido. Gris: no se pudo verificar (nunca se declara válido en ese caso).' },
 ];
@@ -61,6 +68,7 @@ export function Verificador({ codigoInicial }: { codigoInicial?: string }) {
   const [busy, setBusy] = useState(false);
   const [arrastrando, setArrastrando] = useState(false);
   const [escaneando, setEscaneando] = useState(false);
+  const [textoQr, setTextoQr] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -77,6 +85,23 @@ export function Verificador({ codigoInicial }: { codigoInicial?: string }) {
       if (res.status === 429) throw new Error('Demasiadas consultas. Espere un minuto.');
       if (!res.ok && res.status !== 404) throw new Error(body.message ?? 'No se pudo consultar');
       setConsulta(body);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  const verificarQr = useCallback(async (texto: string) => {
+    setError('');
+    setBusy(true);
+    try {
+      const res = await fetch('/api/verificar/qr', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ texto }) });
+      const body = await res.json();
+      if (res.status === 429) throw new Error('Demasiadas consultas. Espere un minuto.');
+      if (!res.ok) throw new Error(Array.isArray(body.message) ? body.message.join('. ') : body.message ?? 'No se pudo verificar el QR');
+      setConsulta(body);
+      if (body.qr?.codigo) setCodigo(body.qr.codigo);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -128,7 +153,8 @@ export function Verificador({ codigoInicial }: { codigoInicial?: string }) {
     }
   }
 
-  // Lee el QR con la API nativa del navegador (BarcodeDetector); el QR solo aporta el código.
+  // Lee el QR con la API nativa del navegador (BarcodeDetector). Un QR sellado se verifica con su sello;
+  // un QR antiguo (solo enlace) aporta el código.
   useEffect(() => {
     if (!escaneando || !videoRef.current || !streamRef.current) return;
     const video = videoRef.current;
@@ -146,6 +172,14 @@ export function Verificador({ codigoInicial }: { codigoInicial?: string }) {
       if (!activo) return;
       try {
         const codes = await detector.detect(video);
+        const raw: string | undefined = codes[0]?.rawValue;
+        if (raw?.startsWith(QR_SELLADO)) {
+          parar();
+          setEscaneando(false);
+          setTextoQr(raw);
+          void verificarQr(raw);
+          return;
+        }
         const m = codes[0]?.rawValue?.match(/\/verificar\/([A-Z2-7]{26})/i) ?? codes[0]?.rawValue?.match(/^([A-Z2-7]{26})$/i);
         if (m) {
           parar();
@@ -161,7 +195,7 @@ export function Verificador({ codigoInicial }: { codigoInicial?: string }) {
     };
     void loop();
     return parar;
-  }, [escaneando, consultar]);
+  }, [escaneando, consultar, verificarQr]);
 
   function enviarCodigo(e: FormEvent) {
     e.preventDefault();
@@ -203,6 +237,11 @@ export function Verificador({ codigoInicial }: { codigoInicial?: string }) {
               <button type="submit" className="btn btn-primary" disabled={busy}>Consultar</button>
               {puedeEscanear && !escaneando && <button type="button" className="btn btn-secondary" onClick={escanear}><Camera size={16} aria-hidden="true" /> Escanear QR</button>}
             </form>
+            <details className="verif-pegar">
+              <summary>¿Escaneó el QR con otra aplicación? Pegue aquí su contenido</summary>
+              <textarea rows={5} maxLength={2000} value={textoQr} onChange={(e) => setTextoQr(e.target.value)} placeholder={`${QR_SELLADO}\nCodigo: …\nNombre: …`} />
+              <button type="button" className="btn btn-secondary" disabled={busy || !textoQr.trim()} onClick={() => void verificarQr(textoQr)}>Verificar QR</button>
+            </details>
             {escaneando && (
               <div className="verif-camara">
                 <video ref={videoRef} muted playsInline />
@@ -212,7 +251,16 @@ export function Verificador({ codigoInicial }: { codigoInicial?: string }) {
             {consulta && (
               <div className={`verif-res verif-${VISTA[consulta.resultado].clase}`}>
                 <strong>{VISTA[consulta.resultado].icono} {VISTA[consulta.resultado].titulo}</strong>
-                {consulta.registro ? <RegistroInfo r={consulta.registro} /> : <p>No existe ningún documento con ese código en el registro institucional.</p>}
+                {consulta.mensaje && <p>{consulta.mensaje}</p>}
+                {consulta.qr && (
+                  <dl className="cert-dl">
+                    <dt>Datos del QR</dt><dd>{consulta.qr.nombre} · cédula {consulta.qr.cedula}</dd>
+                    <dt>Fecha en el QR</dt><dd>{consulta.qr.fecha}</dd>
+                    <dt>Código</dt><dd className="mono">{consulta.qr.codigo}</dd>
+                    <dt>Sello digital</dt><dd>{consulta.qr.selloValido ? 'Válido (firmado en el HSM de la universidad)' : 'NO válido: el QR fue fabricado o modificado'}</dd>
+                  </dl>
+                )}
+                {consulta.registro ? <RegistroInfo r={consulta.registro} /> : !consulta.qr && <p>No existe ningún documento con ese código en el registro institucional.</p>}
                 {consulta.aviso && <p className="hint">{consulta.aviso}</p>}
               </div>
             )}

@@ -107,7 +107,7 @@ export default function RegistroOficialPage() {
                 <tr key={r.expedienteId}>
                   <td><strong>{r.codigo}</strong><div className="hint">{r.carrera}</div></td>
                   <td>{r.graduado}</td>
-                  <td>{r.fechaActa ? new Date(r.fechaActa).toLocaleDateString('es-EC') : '—'}</td>
+                  <td>{r.fechaActa ? new Date(r.fechaActa).toLocaleDateString('es-EC', { timeZone: 'UTC' }) : '—'}</td>
                   <td>{fmtFecha(r.remitidoAt)}</td>
                   <td data-tour={i === 0 ? 'plazo' : undefined}><Plazo d={r.diasHabilesRestantes} /></td>
                   <td className="actions">

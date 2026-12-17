@@ -287,3 +287,10 @@ Sin autorregistro libre y sin cuentas creadas por TI con contraseñas conocidas:
 | Límite de 5 peticiones/min en los endpoints públicos de cuenta | Fuerza bruta / enumeración masiva | `@Throttle(CUENTA_THROTTLE)` | — |
 
 En el laboratorio los correos llegan a Mailpit (http://127.0.0.1:8025).
+
+## Certificado con QR sellado y documentos de muestra
+
+- El certificado (anverso + reverso) lleva un QR con **código, nombre, cédula enmascarada (17\*\*\*\*\*\*03) y fecha** en texto, más un **sello ECDSA P-256 firmado en el HSM** sobre esos datos (`src/emision/sello-qr.ts`). Un QR fabricado o con un dato cambiado no tiene sello válido: el portal (`POST /api/verificar/qr`, o escaneo con la cámara) lo marca como **QR FALSIFICADO**. El sello queda inmutable en la base (trigger).
+- El PDF completo sigue firmado en PAdES con sello de tiempo: subirlo al verificador comprueba integridad, registro y vigencia.
+- `muestras/`: cédulas sintéticas (`npx ts-node scripts/muestras-cedula.ts muestras`) y `vista-certificado.pdf` (`scripts/vista-certificado.ts`, vista previa de diseño no registrada).
+- Pruebas: `test/verificacion.e2e.spec.ts` › «QR con sello digital».

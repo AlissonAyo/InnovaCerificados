@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { ReactNode, useEffect, useState } from 'react';
 import {
-  BarChart3,
   ChevronRight,
   Eye,
   FileText,
@@ -38,7 +37,6 @@ const NAV: NavItem[] = [
   { href: '/expedientes', label: 'Expedientes', icon: FolderOpen, roles: ['OPERADOR', 'CERTIFICADOR'] },
   { href: '/cambios', label: 'Cambios pendientes', icon: PenLine, roles: ['OPERADOR', 'CERTIFICADOR'] },
   { href: '/registro-oficial', label: 'Registro oficial', icon: Landmark, roles: ['CERTIFICADOR'] },
-  { href: '/reportes', label: 'Reportes', icon: BarChart3, roles: ['CERTIFICADOR'] },
   { href: '/personal', label: 'Personal', icon: Users, roles: ['CERTIFICADOR'] },
   { href: '/mis-accesos', label: 'Accesos a mis datos', icon: Eye, roles: ['GRADUADO'] },
   { href: '/cuenta/seguridad', label: 'Seguridad de la cuenta', icon: ShieldCheck, roles: ['GRADUADO', 'OPERADOR', 'CERTIFICADOR'] },

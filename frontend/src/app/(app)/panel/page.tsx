@@ -46,7 +46,7 @@ function quienActua(e: Estado, tipo: ExpedienteFila['tipo'], rol: Role): 'usted'
   const turno: Partial<Record<Estado, Role | 'SISTEMA'>> = {
     BORRADOR: 'GRADUADO', PENDIENTE_DOCUMENTACION: 'GRADUADO', EN_REVISION: 'OPERADOR', PENDIENTE_APROBACION: 'CERTIFICADOR',
     RECIBIDO: 'SISTEMA', EN_VALIDACION: 'SISTEMA', APROBADO: 'SISTEMA', EN_GENERACION: 'SISTEMA',
-    EMITIDO: tipo === 'TITULO_DEFINITIVO' ? 'CERTIFICADOR' : 'SISTEMA', DISPONIBLE: 'GRADUADO',
+    EMITIDO: tipo === 'TITULO_DEFINITIVO' ? 'CERTIFICADOR' : 'SISTEMA', DISPONIBLE: rol === 'GRADUADO' ? 'GRADUADO' : undefined,
   };
   const quien = turno[e];
   if (!quien) return 'fin';
@@ -139,7 +139,7 @@ export default function PanelPage() {
         const detalles = await Promise.all(lista.items.map((e) => apiGet<ExpedienteDetalle>(`/expedientes/${e.id}`)));
         setUltimo(Object.fromEntries(detalles.map((d) => [d.id, d.historial[d.historial.length - 1]]).filter(([, h]) => h)));
         const bandeja = BANDEJA[me.role!] ?? [];
-        const t = await Promise.all(bandeja.map((b) => apiGet<Pagina<ExpedienteFila>>(`/expedientes?page=1&pageSize=1&estado=${b.estado}`)));
+        const t = await Promise.all(bandeja.map((b) => apiGet<Pagina<ExpedienteFila>>(`/expedientes?page=1&pageSize=5&estado=${b.estado}`)));
         setTotales(Object.fromEntries(bandeja.map((b, i) => [b.estado, t[i].total])));
       } catch (e) {
         setError((e as Error).message);

@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Get, HttpCode, Param, Post, Res,
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { IsOptional, Matches } from 'class-validator';
+import { IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import type { Response } from 'express';
 import { memoryStorage } from 'multer';
 import { ClientIp, Public } from '../common/security/decorators';
@@ -19,6 +19,12 @@ export class VerificarArchivoDto {
   codigo?: string;
 }
 
+export class VerificarQrDto {
+  @IsString()
+  @MaxLength(2000)
+  texto: string;
+}
+
 /** Portal de verificación independiente: sin cuenta, solo lectura, datos mínimos. */
 @ApiTags('verificacion')
 @Public()
@@ -26,6 +32,14 @@ export class VerificarArchivoDto {
 @Controller('verificar')
 export class VerificacionController {
   constructor(private readonly verificacion: VerificacionService) {}
+
+  /** Contenido de un QR sellado (escaneado con la cámara o pegado). */
+  @Post('qr')
+  @HttpCode(200)
+  async qr(@Body() dto: VerificarQrDto, @ClientIp() ip: string | null, @Res({ passthrough: true }) res: Response) {
+    res.set('Cache-Control', 'no-store');
+    return this.verificacion.verificarQr(dto.texto, ip);
+  }
 
   @Get(':codigo')
   async consultar(@Param('codigo') codigo: string, @ClientIp() ip: string | null, @Res({ passthrough: true }) res: Response) {

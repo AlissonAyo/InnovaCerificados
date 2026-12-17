@@ -3,6 +3,7 @@ import { PrismaClient, RecursoDescarga } from '@prisma/client';
 import { createHash, createHmac } from 'crypto';
 import { AppConfig, APP_CONFIG } from '../config';
 import { FIRMA_PROVIDER, FirmaProvider, ResultadoVerificacion } from '../cripto/firma.provider';
+import { canonico, leerQr, selloValido } from '../emision/sello-qr';
 
 /** Resultados posibles, siempre en términos de evidencia (nunca «válido» por defecto). */
 export type Resultado =
@@ -15,7 +16,9 @@ export type Resultado =
   | 'REVOCADO'
   | 'SUSTITUIDO'
   | 'NO_VERIFICABLE'
-  | 'REGISTRADO';
+  | 'REGISTRADO'
+  | 'QR_AUTENTICO'
+  | 'QR_FALSIFICADO';
 
 const TIPO: Record<string, string> = {
   CERTIFICADO_PROVISIONAL: 'Certificado provisional de graduación',
@@ -193,6 +196,49 @@ export class VerificacionService implements OnModuleDestroy {
         ? { ...this.publico(porHash), versionVigente: await this.versionVigente(porHash) }
         : null,
       firma: detalleFirma,
+    };
+  }
+
+  /**
+   * QR sellado escaneado: comprueba el sello ECDSA sobre los datos impresos y que coincidan con lo
+   * registrado al emitir. Un QR fabricado (o con un dato cambiado) no supera el sello.
+   */
+  async verificarQr(texto: string, ip: string | null) {
+    const leido = leerQr(texto);
+    if (!leido) {
+      await this.registrar('QR_FALSIFICADO', false, ip);
+      return { resultado: 'QR_FALSIFICADO' as Resultado, mensaje: 'El QR no tiene el formato de un certificado emitido por el sistema.', qr: null, registro: null };
+    }
+    const { datos, sello } = leido;
+    const c = await this.db.certificado.findFirst({
+      where: { codigoVerificacion: datos.codigo },
+      select: { qrDatos: true, qrSello: true, qrCertificadoPem: true },
+    });
+    const r = c ? await this.buscar({ codigoVerificacion: datos.codigo }) : null;
+    const sellado = !!c?.qrCertificadoPem && selloValido(datos, sello, c.qrCertificadoPem);
+    const coincide = !!c && c.qrSello === sello && c.qrDatos === canonico(datos);
+    let resultado: Resultado;
+    let mensaje: string;
+    if (!c || !r) {
+      resultado = 'QR_FALSIFICADO';
+      mensaje = 'El código del QR no existe en el registro institucional: el QR no fue emitido por la universidad.';
+    } else if (!sellado || !coincide) {
+      resultado = 'QR_FALSIFICADO';
+      mensaje = 'El sello digital no corresponde a los datos del QR: el QR fue fabricado o alterado.';
+    } else if (r.estado !== 'VIGENTE') {
+      resultado = r.estado;
+      mensaje = r.estado === 'REVOCADO' ? 'QR auténtico, pero el certificado fue REVOCADO: no tiene validez.' : 'QR auténtico, pero el certificado fue SUSTITUIDO por una versión posterior.';
+    } else {
+      resultado = 'QR_AUTENTICO';
+      mensaje = 'QR auténtico: el sello digital de la universidad coincide con los datos y el certificado está vigente. Para comprobar el PDF completo, súbalo.';
+    }
+    await this.registrar(resultado, false, ip, datos.codigo, r);
+    return {
+      resultado,
+      mensaje,
+      // Se devuelven los datos tal como vienen en el QR (quien escanea ya los tiene); nada adicional del registro.
+      qr: { ...datos, selloValido: sellado },
+      registro: r && resultado !== 'QR_FALSIFICADO' ? { ...this.publico(r), versionVigente: await this.versionVigente(r) } : null,
     };
   }
 }

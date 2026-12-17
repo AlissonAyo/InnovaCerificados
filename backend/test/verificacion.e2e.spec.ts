@@ -7,6 +7,7 @@ import { FIRMA_PROVIDER, FirmaProvider } from '../src/cripto/firma.provider';
 import { FileVaultService } from '../src/documentos/file-vault.service';
 import { EmisionService } from '../src/emision/emision.service';
 import { EntregaService } from '../src/entrega/entrega.service';
+import { leerQr, textoQr } from '../src/emision/sello-qr';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { codigoMfa, createApp, loggedIn, newIp } from './helpers';
 
@@ -26,6 +27,7 @@ async function pdfSintetico(texto = 'Cédula sintética') {
 
 async function emitido() {
   const g = await loggedIn(app, prisma, 'GRADUADO', 'Lucía Verificable (sintético)');
+  await prisma.user.update({ where: { id: g.user.id }, data: { cedula: String(Date.now()).slice(-10) } });
   const o = await loggedIn(app, prisma, 'OPERADOR');
   const cert = await loggedIn(app, prisma, 'CERTIFICADOR');
   await prisma.registroAcademico.create({
@@ -182,5 +184,49 @@ describe('Solo lectura y privacidad', () => {
     } finally {
       await ro.$disconnect();
     }
+  });
+});
+
+describe('QR con sello digital', () => {
+  const qr = (texto: string) => request(app.getHttpServer()).post('/api/verificar/qr').set('X-Forwarded-For', newIp()).send({ texto });
+
+  it('el QR del certificado trae código, nombre, cédula y fecha con un sello válido', async () => {
+    const { c, g } = await emitido();
+    const u = await prisma.user.findUniqueOrThrow({ where: { id: g.user.id } });
+    const mascara = `${u.cedula!.slice(0, 2)}******${u.cedula!.slice(-2)}`;
+    expect(c.qrDatos).toContain(`|${mascara}|`);
+    expect(c.qrDatos).not.toContain(u.cedula!);
+    const [, codigo, nombre, cedula, fecha] = c.qrDatos!.split('|');
+    const texto = textoQr({ codigo, nombre, cedula, fecha }, 'https://verificar.localhost/verificar/' + codigo, Buffer.from(c.qrSello!, 'base64url').toString('base64'));
+    expect(leerQr(texto)!.datos).toEqual({ codigo: c.codigoVerificacion, nombre: 'Lucía Verificable (sintético)', cedula: mascara, fecha });
+    const r = await qr(texto);
+    expect(r.status).toBe(200);
+    expect(r.body.resultado).toBe('QR_AUTENTICO');
+    expect(r.body.qr).toMatchObject({ nombre: 'Lucía Verificable (sintético)', cedula: mascara, selloValido: true });
+    expect(r.body.registro.estado).toBe('VIGENTE');
+  });
+
+  it('un QR fabricado o con un dato cambiado se detecta como falsificado', async () => {
+    const { c } = await emitido();
+    const [, codigo, nombre, cedula, fecha] = c.qrDatos!.split('|');
+    const sello = Buffer.from(c.qrSello!, 'base64url').toString('base64');
+    // Mismo sello, otro nombre.
+    const cambiado = await qr(textoQr({ codigo, nombre: 'Persona Impostora', cedula, fecha }, 'x', sello));
+    expect(cambiado.body.resultado).toBe('QR_FALSIFICADO');
+    expect(cambiado.body.qr.selloValido).toBe(false);
+    // Otra cédula.
+    expect((await qr(textoQr({ codigo, nombre, cedula: '09******99', fecha }, 'x', sello))).body.resultado).toBe('QR_FALSIFICADO');
+    // Sello inventado.
+    const inventado = Buffer.alloc(72, 7).toString('base64');
+    expect((await qr(textoQr({ codigo, nombre, cedula, fecha }, 'x', inventado))).body.resultado).toBe('QR_FALSIFICADO');
+    // Código que no existe.
+    expect((await qr(textoQr({ codigo: 'A'.repeat(26), nombre, cedula, fecha }, 'x', sello))).body.resultado).toBe('QR_FALSIFICADO');
+    // Texto cualquiera.
+    expect((await qr('https://sitio-falso.test/cert')).body.resultado).toBe('QR_FALSIFICADO');
+  });
+
+  it('el sello del QR es inmutable en la base de datos', async () => {
+    const { c } = await emitido();
+    await expect(prisma.certificado.update({ where: { id: c.id }, data: { qrSello: 'otro' } })).rejects.toThrow();
   });
 });

@@ -10,6 +10,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { EntregaService } from '../entrega/entrega.service';
 import { nuevoCodigoVerificacion } from './codigo';
 import { generarCertificadoPdf } from './generador-pdf';
+import { canonico, enmascararCedula, fechaEcuador, hashCanonico, leerQr, PERFIL_SELLO_QR, textoQr } from './sello-qr';
 
 export { nuevoCodigoVerificacion };
 
@@ -116,15 +117,23 @@ export class EmisionService implements OnModuleInit, OnModuleDestroy {
       const version = (await this.prisma.certificado.count({ where: { expedienteId } })) + 1;
       const codigoVerificacion = nuevoCodigoVerificacion();
       const urlVerificacion = `${this.config.publicVerifyBase}/verificar/${codigoVerificacion}`;
+      const emitidoAt = new Date();
+      // QR sellado: datos legibles + sello ECDSA del HSM sobre ellos (un QR fabricado no lo tiene).
+      const datosQr = { codigo: codigoVerificacion, nombre: exp.graduado.fullName, cedula: enmascararCedula(exp.graduado.cedula ?? 'No registrada'), fecha: fechaEcuador(emitidoAt) };
+      const selloQr = await this.firma.firmarHash(PERFIL_SELLO_QR, hashCanonico(datosQr));
+      const qrTexto = textoQr(datosQr, urlVerificacion, selloQr.firmaBase64);
       const pdf = await generarCertificadoPdf({
         tipo: exp.tipo,
         nombre: exp.graduado.fullName,
+        cedulaQr: datosQr.cedula,
         carrera: exp.carrera,
         fechaActa: registro?.fechaActa ?? null,
         codigoExpediente: exp.codigo,
         codigoVerificacion,
         urlVerificacion,
-        emitidoAt: new Date(),
+        emitidoAt,
+        qrTexto,
+        qrSello: leerQr(qrTexto)!.sello,
       });
 
       const firmado = await this.firma.firmar(politica.perfil, pdf, 'Emisión de certificado académico', 'Secretaría Académica (laboratorio)');
@@ -158,6 +167,10 @@ export class EmisionService implements OnModuleInit, OnModuleDestroy {
             certificadoHuella: firmado.certificado.huellaSha256,
             certificadoSujeto: firmado.certificado.sujeto,
             selloTiempo: new Date(f.selloTiempo!.fecha),
+            emitidoAt,
+            qrDatos: canonico(datosQr),
+            qrSello: leerQr(qrTexto)!.sello,
+            qrCertificadoPem: selloQr.certificadoPem,
           },
         });
         await transicionar(tx, expedienteId, 'EN_GENERACION', 'EMITIDO', null, `Certificado firmado (${firmado.perfil}) y registrado`);

@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from 'react';
 import Link from 'next/link';
+import { ShieldCheck } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { Acceso } from '@/components/Acceso';
 import { HelpButton } from '@/components/tour/HelpButton';
@@ -11,6 +12,7 @@ import { useSession } from '@/lib/session';
 const TOUR = [
   { target: 'login-email', title: 'Correo institucional', body: 'Ingrese el correo con el que la universidad registró su cuenta.', action: 'Escriba su correo.' },
   { target: 'login-password', title: 'Contraseña', body: 'Tras 5 intentos fallidos la cuenta se bloquea 15 minutos para impedir ataques de fuerza bruta.', action: 'Escriba su contraseña.' },
+  { target: 'login-verificar', title: 'Verificar sin cuenta', body: 'Cualquier persona (por ejemplo, un empleador) puede comprobar un certificado sin iniciar sesión: escanea el QR o sube el PDF en el portal de verificación.' },
   { target: 'login-submit', title: 'Primer factor', body: 'La contraseña es solo el primer paso. Después se le pedirá un código de su aplicación autenticadora (MFA).', action: 'Pulse «Continuar».' },
 ];
 
@@ -67,6 +69,9 @@ export default function LoginPage() {
             {busy ? 'Verificando…' : 'Continuar'}
           </button>
         </form>
+        <a href="/verificar" className="btn btn-secondary btn-block acceso-verificar" data-tour="login-verificar">
+          <ShieldCheck size={16} aria-hidden="true" /> Verificar un certificado (sin iniciar sesión)
+        </a>
         <p className="hint" style={{ marginTop: 16 }}>
           ¿Graduado sin cuenta? <Link href="/activar">Activar mi cuenta</Link> con su cédula y su correo institucional.
         </p>
