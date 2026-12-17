@@ -27,6 +27,12 @@ export default function SolicitudesPage() {
   const [abierto, setAbierto] = useState<string | null>(null);
   const [recarga, setRecarga] = useState(0);
 
+  // Enlace directo desde el panel de seguimiento: /solicitudes?abrir=<id>
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('abrir');
+    if (id) setAbierto(id);
+  }, []);
+
   useEffect(() => {
     apiGet<Catalogo>('/catalogo').then(setCatalogo).catch((e) => setError((e as Error).message));
   }, []);

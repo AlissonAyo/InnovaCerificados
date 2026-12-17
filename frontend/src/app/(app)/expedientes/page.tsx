@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ExpedienteDrawer } from '@/components/ExpedienteDrawer';
 import { ExpedientesTabla } from '@/components/ExpedientesTabla';
 import { HelpButton } from '@/components/tour/HelpButton';
@@ -21,6 +21,12 @@ export default function ExpedientesPage() {
   const { me } = useSession();
   const [abierto, setAbierto] = useState<string | null>(null);
   const [recarga, setRecarga] = useState(0);
+
+  // Enlace directo desde el panel de seguimiento: /expedientes?abrir=<id>
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('abrir');
+    if (id) setAbierto(id);
+  }, []);
   if (me?.role !== 'OPERADOR' && me?.role !== 'CERTIFICADOR') {
     return <div className="alert alert-error">Esta sección es solo para el personal académico.</div>;
   }
