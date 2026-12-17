@@ -266,3 +266,15 @@ tr.clickable:focus-visible td { background: #eff6ff; }
 .rules li.ok > span:first-child { color: var(--ok); }
 .rules li.fail { border-color: #fecaca; background: var(--danger-50); }
 .rules li.fail > span:first-child { color: var(--danger); }
+
+/* ---------- Módulo 5: certificado emitido ---------- */
+.cert-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+.cert-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.cert-dl { display: grid; grid-template-columns: 180px 1fr; gap: 6px 12px; margin: 0; font-size: 13px; }
+.cert-dl dt { color: var(--muted); font-weight: 600; }
+.cert-dl dd { margin: 0; word-break: break-all; }
+.mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.cert-vigente { background: #dcfce7; color: #15803d; }
+.cert-sustituido { background: #fef9c3; color: #854d0e; }
+.cert-revocado { background: #fee2e2; color: #b91c1c; }
+@media (max-width: 640px) { .cert-dl { grid-template-columns: 1fr; } }

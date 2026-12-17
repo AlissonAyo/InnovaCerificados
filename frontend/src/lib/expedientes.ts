@@ -79,6 +79,24 @@ export interface ResultadoRegla {
   detalle: string;
 }
 
+export interface CertificadoInfo {
+  id: string;
+  version: number;
+  codigoVerificacion: string;
+  tipo: TipoExpediente;
+  sha256: string;
+  tamano: number;
+  perfil: string;
+  politicaVersion: number;
+  algoritmoFirma: string;
+  algoritmoHash: string;
+  certificadoSerie: string;
+  certificadoSujeto: string;
+  selloTiempo: string;
+  estado: 'VIGENTE' | 'SUSTITUIDO' | 'REVOCADO';
+  emitidoAt: string;
+}
+
 export interface ExpedienteDetalle {
   id: string;
   codigo: string;
@@ -94,6 +112,7 @@ export interface ExpedienteDetalle {
   requisitos: Requisito[];
   observaciones: Observacion[];
   validacion: { at: string; aprobada: boolean; resultados: ResultadoRegla[] } | null;
+  certificados: CertificadoInfo[];
   aprobaciones: { decision: 'APROBADO' | 'DEVUELTO'; motivo: string | null; at: string; certificador: { fullName: string } }[];
 }
 

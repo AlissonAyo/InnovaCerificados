@@ -10,7 +10,7 @@ import { EstadoBadge, Semaforo } from './Semaforo';
 import { SecureViewer } from './SecureViewer';
 import { HelpButton } from './tour/HelpButton';
 
-type Tab = 'documentos' | 'validacion' | 'seguimiento';
+type Tab = 'documentos' | 'validacion' | 'certificado' | 'seguimiento';
 
 const DOC_ESTADO: Record<DocumentoInfo['estado'], string> = { PENDIENTE: 'Pendiente de revisión', ACEPTADO: 'Aceptado', OBSERVADO: 'Observado' };
 
@@ -207,7 +207,12 @@ export function ExpedienteDrawer({ id, role, onClose, onChanged }: { id: string;
       onClose={onClose}
     >
       <Tabs<Tab>
-        tabs={[{ id: 'documentos', label: 'Documentos' }, { id: 'validacion', label: 'Validación' }, { id: 'seguimiento', label: 'Seguimiento' }]}
+        tabs={[
+          { id: 'documentos', label: 'Documentos' },
+          { id: 'validacion', label: 'Validación' },
+          { id: 'certificado', label: 'Certificado' },
+          { id: 'seguimiento', label: 'Seguimiento' },
+        ]}
         value={tab}
         onChange={setTab}
       />
@@ -322,6 +327,38 @@ export function ExpedienteDrawer({ id, role, onClose, onChanged }: { id: string;
           </div>
         ) : (
           <p className="muted">La validación automática se ejecuta al enviar la solicitud.</p>
+        )
+      )}
+
+      {tab === 'certificado' && (
+        exp.certificados.length === 0 ? (
+          <p className="muted">
+            {exp.estado === 'APROBADO' || exp.estado === 'EN_GENERACION'
+              ? 'El certificado se está generando y firmando. Esta pestaña se actualizará al terminar.'
+              : 'Aún no se ha emitido un certificado para este expediente.'}
+          </p>
+        ) : (
+          <div data-tour="certificado">
+            {exp.certificados.map((c) => (
+              <div className="cert-card" key={c.id}>
+                <div className="cert-head">
+                  <strong>Versión {c.version}</strong>
+                  <span className={`tag cert-${c.estado.toLowerCase()}`}>{c.estado === 'VIGENTE' ? 'Vigente' : c.estado === 'SUSTITUIDO' ? 'Sustituido' : 'Revocado'}</span>
+                  <span className="spacer" />
+                  <span className="muted">Emitido {fmtFecha(c.emitidoAt)}</span>
+                </div>
+                <dl className="cert-dl">
+                  <dt>Código de verificación</dt><dd className="mono">{c.codigoVerificacion}</dd>
+                  <dt>Huella SHA-256 del archivo</dt><dd className="mono">{c.sha256}</dd>
+                  <dt>Firma electrónica</dt><dd>PAdES · {c.algoritmoFirma === 'EC' ? 'ECDSA P-256' : 'RSA 3072'} · {c.algoritmoHash.toUpperCase()}</dd>
+                  <dt>Perfil criptográfico</dt><dd className="mono">{c.perfil} (política v{c.politicaVersion})</dd>
+                  <dt>Certificado firmante</dt><dd>Serie <span className="mono">{c.certificadoSerie}</span></dd>
+                  <dt>Sello de tiempo</dt><dd>{fmtFecha(c.selloTiempo)}</dd>
+                </dl>
+              </div>
+            ))}
+            <p className="hint">Entorno de laboratorio: firma con HSM de pruebas (SoftHSM), CA y TSA de pruebas, sin validez legal.</p>
+          </div>
         )
       )}
 

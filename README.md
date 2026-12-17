@@ -13,6 +13,7 @@ Tres capas, monolito modular (NestJS) + worker criptográfico separado (pendient
 | Datos | PostgreSQL 16 (`docker-compose.yml`) | Zona 6: BD Principal |
 | Datos | Repositorio documental cifrado (`backend/storage/`) | Zona 6: Repositorio WORM (en laboratorio: disco local cifrado, sin WORM) |
 | Seguridad | ClamAV (`docker-compose.yml`) | Zona 2: Anti-Malware / Sandbox CDR |
+| Criptografía | `crypto-service/` (Python, pyHanko, SoftHSM2, `openssl ts`) | Zona 4: Servicio Criptográfico + Zona 5: HSM/KMS, Políticas, Conector TSA |
 
 Roles: `GRADUADO`, `OPERADOR`, `CERTIFICADOR` y Tercero verificador (sin cuenta). El personal de TI no es usuario de la aplicación: crea cuentas con `npm run user:create`.
 
@@ -21,7 +22,7 @@ Roles: `GRADUADO`, `OPERADOR`, `CERTIFICADOR` y Tercero verificador (sin cuenta)
 ```bash
 cp .env.example .env                # completar DB_PASSWORD
 cp .env.example backend/.env        # completar DATABASE_URL, DATA_ENCRYPTION_KEY, SEED_PASSWORD
-docker compose up -d                # PostgreSQL (127.0.0.1:55432) y ClamAV (127.0.0.1:3310)
+docker compose up -d                # PostgreSQL (55432), ClamAV (3310) y servicio criptográfico (8443), todos en 127.0.0.1
 cd backend && npm install && npx prisma migrate deploy && npm run seed && npm run build && npm start
 cd frontend && npm install && npm run build && npm start   # http://localhost:3000
 ```
@@ -38,7 +39,7 @@ Pruebas: `cd backend && npm test` (unitarias + integración contra PostgreSQL y 
 | 2 | Solicitudes, carga de documentos y visor seguro | Implementado |
 | 3 | Validación académica, observaciones y subsanación | Implementado |
 | 4 | Aprobación con MFA de operación crítica y segregación de funciones | Implementado |
-| 5 | Generación PDF + firma PAdES (SoftHSM, TSA de laboratorio) | Pendiente |
+| 5 | Generación PDF + firma PAdES (SoftHSM, TSA de laboratorio) y agilidad criptográfica | Implementado |
 | 6 | Entrega | Pendiente |
 | 7 | Verificador independiente | Pendiente |
 | 8 | Revocación y sustitución | Pendiente |
@@ -120,3 +121,31 @@ Según el flujo aprobado (diagrama general), el certificador **aprueba** o **dev
 | La validación académica se repite al decidir; si falla, no se aprueba | Aprobar con datos de origen cambiados o incumplidos | `aprobar()` | «no se puede aprobar si la validación falla» |
 | Evidencia de la decisión: certificador, validación usada, paso MFA, motivo | No repudio | Tabla `Aprobacion` + auditoría `EMISION_APROBADA/DEVUELTA` | «deja evidencia de la decisión» |
 | Límite estricto de intentos en operaciones críticas | Fuerza bruta del código MFA | `@Throttle` 10/min | — |
+
+## Módulo 5 – Emisión, firma y agilidad criptográfica
+
+Todo es de **laboratorio y sin validez legal**: SoftHSM2 en lugar de un HSM FIPS 140-3, CA y TSA de pruebas en lugar de una entidad acreditada. El certificado PDF lo indica en una franja roja.
+
+Flujo (coincide con el diagrama criptográfico): aprobación → cola persistente (un trabajo por aprobación) → PDF final con QR → **¿perfil aprobado y clave operativa?** (si no: emisión SUSPENDIDA, sin volver a otro perfil) → firma PAdES con la clave del HSM + sello de tiempo RFC 3161 → **verificación de la firma recién hecha** → SHA-256 del archivo final → repositorio cifrado → evidencias inmutables.
+
+| Control | Riesgo que mitiga | Implementación | Prueba (`test/emision.e2e.spec.ts`) |
+|---|---|---|---|
+| Clave privada generada en el HSM, no extraíble y sensible | Robo de la clave de firma | `crypto-service/app/hsm.py` | `/salud` reporta `extraible: false, sensible: true` |
+| Firma PAdES + sello de tiempo de TSA (B-T) | Falsificación, repudio, fecha dudosa | pyHanko + `openssl ts` | «genera el PDF, lo firma…» |
+| QR incorporado antes de firmar; identificador opaco de 128 bits | Alterar el PDF después de firmar, QR con datos personales | `generador-pdf.ts`, `nuevoCodigoVerificacion` | «genera el PDF…» (metadatos sin autor) |
+| Verificación posterior a la firma antes de registrar | Registrar un documento con firma defectuosa | `EmisionService.procesar` | idem |
+| Hash SHA-256 del archivo final y evidencias inmutables (trigger) | Manipulación del registro | migración `emision` | «evidencias inmutables» |
+| Detección de alteraciones | Documento modificado tras firmarse | validación pyHanko (integridad + cobertura del archivo completo) | «documento alterado…» |
+| Política criptográfica versionada + fail-closed | Firmar con un algoritmo/clave no aprobada | `PoliticaCriptografica`, `npm run cripto:politica` | «perfil no operativo: se suspende…» |
+| Agilidad: cambio RSA → ECDSA sin tocar la lógica académica; lo anterior sigue verificable | Obsolescencia de algoritmos | `FirmaProvider` (puerto) + perfiles del servicio | «cambiar de algoritmo…» |
+| Cola persistente idempotente con reintentos y bloqueo `SKIP LOCKED` | Duplicados, pérdida de trabajos | `TrabajoEmision` | «un único trabajo» |
+
+Cambiar el perfil activo (TI): `cd backend && npm run cripto:politica -- PADES-ECDSA-P256-SHA256-V1 "Motivo del cambio"`.
+
+### Pendientes conocidos del módulo 5
+
+- Perfiles poscuánticos (ML-DSA / SLH-DSA): previstos en `perfiles.py` pero **no implementados** (requieren soporte en HSM, PAdES y reconocimiento legal; no se sustituye la firma legal por algoritmos experimentales).
+- PAdES B-LT/B-LTA (incrustar CRL/OCSP y renovar evidencia): hoy B-T.
+- mTLS entre backend y servicio criptográfico (hoy token compartido) y TSA externa.
+- Cola en PostgreSQL en lugar de RabbitMQ/Kafka del diagrama (mismo comportamiento: persistente, idempotente, con reintentos).
+- Constancia de recepción firmada (innovación 3) y bloqueo del título definitivo hasta el registro oficial: módulo 6.
