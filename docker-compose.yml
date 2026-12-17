@@ -26,6 +26,20 @@ services:
     volumes:
       - clamav-db:/var/lib/clamav
 
+  # Servicio criptográfico de LABORATORIO (Zona 5): SoftHSM2, CA de pruebas, TSA RFC 3161 y firma PAdES.
+  crypto:
+    build: ./crypto-service
+    container_name: certificados-crypto
+    environment:
+      SOFTHSM_PIN: ${SOFTHSM_PIN:?Definir SOFTHSM_PIN en .env}
+      SOFTHSM_SO_PIN: ${SOFTHSM_SO_PIN:?Definir SOFTHSM_SO_PIN en .env}
+      CRYPTO_SERVICE_TOKEN: ${CRYPTO_SERVICE_TOKEN:?Definir CRYPTO_SERVICE_TOKEN en .env}
+    ports:
+      - "127.0.0.1:8443:8080"
+    volumes:
+      - crypto-data:/data
+
 volumes:
   db-data:
   clamav-db:
+  crypto-data:

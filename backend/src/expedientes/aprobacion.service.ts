@@ -2,6 +2,7 @@ import { ConflictException, ForbiddenException, Injectable, NotFoundException, U
 import { Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { AuthService } from '../auth/auth.service';
+import { EmisionService } from '../emision/emision.service';
 import { SessionContext } from '../common/security/decorators';
 import { PrismaService } from '../prisma/prisma.service';
 import { transicionar } from './estado';
@@ -21,6 +22,7 @@ export class AprobacionService {
     private readonly audit: AuditService,
     private readonly auth: AuthService,
     private readonly validacion: ValidacionService,
+    private readonly emision: EmisionService,
   ) {}
 
   private async verificarSegregacion(tx: Tx, s: SessionContext, expedienteId: string) {
@@ -59,6 +61,8 @@ export class AprobacionService {
         data: { expedienteId, certificadorId: s.userId, decision: 'APROBADO', validacionId: validacionRow.id, mfaStep },
       });
       await transicionar(tx, expedienteId, 'PENDIENTE_APROBACION', 'APROBADO', s.userId, 'Emisión aprobada por el certificador (MFA verificado)');
+      // La emisión queda encolada en la misma transacción: si la aprobación se confirma, el trabajo existe.
+      await this.emision.encolar(tx, expedienteId, ap.id);
       await this.audit.record(
         { actorId: s.userId, action: 'EMISION_APROBADA', entityType: 'Expediente', entityId: expedienteId, ip, details: { aprobacionId: ap.id, validacionId: validacionRow.id } },
         tx,

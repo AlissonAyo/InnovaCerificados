@@ -128,6 +128,14 @@ export class ExpedientesService {
         },
         validaciones: { orderBy: { at: 'desc' }, take: 1, select: { at: true, aprobada: true, resultados: true } },
         aprobaciones: { orderBy: { at: 'asc' }, select: { decision: true, motivo: true, at: true, certificador: { select: { fullName: true } } } },
+        certificados: {
+          orderBy: { version: 'desc' },
+          select: {
+            id: true, version: true, codigoVerificacion: true, tipo: true, sha256: true, tamano: true, perfil: true,
+            politicaVersion: true, algoritmoFirma: true, algoritmoHash: true, certificadoSerie: true, certificadoSujeto: true,
+            selloTiempo: true, estado: true, emitidoAt: true,
+          },
+        },
       },
     });
     if (!exp) throw new NotFoundException('Expediente no encontrado');

@@ -8,6 +8,12 @@ export interface AppConfig {
   storageDir: string;
   clamavHost: string;
   clamavPort: number;
+  cryptoServiceUrl: string;
+  cryptoServiceToken: string;
+  /** URL pública del portal de verificación (destino del QR). */
+  publicVerifyBase: string;
+  /** Procesar la cola de emisión en segundo plano (desactivado en pruebas). */
+  emisionWorker: boolean;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -28,6 +34,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     storageDir: env.STORAGE_DIR ?? 'storage',
     clamavHost: env.CLAMAV_HOST ?? '127.0.0.1',
     clamavPort: Number(env.CLAMAV_PORT ?? 3310),
+    cryptoServiceUrl: env.CRYPTO_SERVICE_URL ?? 'http://127.0.0.1:8443',
+    cryptoServiceToken: env.CRYPTO_SERVICE_TOKEN ?? '',
+    publicVerifyBase: env.PUBLIC_VERIFY_BASE ?? 'http://localhost:3000',
+    emisionWorker: env.EMISION_WORKER !== 'off',
   };
 }
 

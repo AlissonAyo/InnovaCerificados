@@ -132,6 +132,8 @@ model Expediente {
   observaciones Observacion[]
   validaciones  ValidacionEjecucion[]
   aprobaciones  Aprobacion[]
+  trabajos      TrabajoEmision[]
+  certificados  Certificado[]
 
   @@index([graduadoId])
   @@index([operadorId, estado])
@@ -285,4 +287,74 @@ model Aprobacion {
   at             DateTime           @default(now())
 
   @@index([expedienteId])
+}
+
+// ---------------- Módulo 5: emisión, firma y evidencias criptográficas ----------------
+
+/// Política criptográfica versionada: qué perfil del servicio criptográfico se usa para firmar.
+/// Cambiarla es agilidad criptográfica: no se modifica la lógica académica. Se conserva el historial.
+model PoliticaCriptografica {
+  version     Int      @id @default(autoincrement())
+  perfil      String
+  nota        String
+  activaDesde DateTime @default(now())
+}
+
+enum EstadoTrabajo {
+  PENDIENTE
+  EN_PROCESO
+  COMPLETADO
+  SUSPENDIDO
+  FALLIDO
+}
+
+/// Cola persistente de emisión (reintentos e idempotencia: un trabajo por aprobación).
+model TrabajoEmision {
+  id           String        @id @default(uuid()) @db.Uuid
+  expedienteId String        @db.Uuid
+  expediente   Expediente    @relation(fields: [expedienteId], references: [id])
+  /// Clave de idempotencia: una aprobación genera como máximo un trabajo.
+  aprobacionId String        @unique @db.Uuid
+  estado       EstadoTrabajo @default(PENDIENTE)
+  intentos     Int           @default(0)
+  disponibleAt DateTime      @default(now())
+  ultimoError  String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([estado, disponibleAt])
+}
+
+enum EstadoCertificado {
+  VIGENTE
+  SUSTITUIDO
+  REVOCADO
+}
+
+/// Certificado emitido. Los datos de integridad son inmutables (trigger en la base);
+/// solo puede cambiar su estado (sustitución o revocación).
+model Certificado {
+  id                 String            @id @default(uuid()) @db.Uuid
+  expedienteId       String            @db.Uuid
+  expediente         Expediente        @relation(fields: [expedienteId], references: [id])
+  /// Identificador opaco del QR y del portal de verificación (no revela datos personales).
+  codigoVerificacion String            @unique
+  version            Int
+  tipo               TipoExpediente
+  /// SHA-256 del archivo final firmado.
+  sha256             String            @unique
+  tamano             Int
+  storageKey         String            @unique
+  perfil             String
+  politicaVersion    Int
+  algoritmoFirma     String
+  algoritmoHash      String
+  certificadoSerie   String
+  certificadoHuella  String
+  certificadoSujeto  String
+  selloTiempo        DateTime
+  estado             EstadoCertificado @default(VIGENTE)
+  emitidoAt          DateTime          @default(now())
+
+  @@unique([expedienteId, version])
 }

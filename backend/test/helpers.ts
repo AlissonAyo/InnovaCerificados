@@ -62,3 +62,15 @@ export async function loggedIn(app: INestApplication, prisma: PrismaService, rol
   c.setCsrf(act.body.csrfToken);
   return { c, user, email, secret: setup.body.secret as string };
 }
+
+/** Código TOTP válido y aún no usado (si el actual ya se consumió, el siguiente: tolerancia ±1 paso). */
+export async function codigoMfa(prisma: PrismaService, u: { user: { id: string }; secret: string }) {
+  const { lastTotpStep } = await prisma.user.findUniqueOrThrow({ where: { id: u.user.id } });
+  const step = lastTotpStep !== null && lastTotpStep >= currentStep() ? lastTotpStep + 1n : currentStep();
+  return hotp(base32Decode(u.secret), step);
+}
+
+/** Simula que pasaron 30 s+ desde el último código, para usar otro en la misma prueba. */
+export async function pasarTiempo(prisma: PrismaService, u: { user: { id: string } }) {
+  await prisma.user.update({ where: { id: u.user.id }, data: { lastTotpStep: currentStep() - 2n } });
+}

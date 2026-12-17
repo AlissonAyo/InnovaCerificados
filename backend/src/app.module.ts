@@ -18,6 +18,8 @@ import { ExpedientesService } from './expedientes/expedientes.service';
 import { RevisionController } from './expedientes/revision.controller';
 import { RevisionService } from './expedientes/revision.service';
 import { ValidacionService } from './expedientes/validacion.service';
+import { CryptoServiceProvider, FIRMA_PROVIDER } from './cripto/firma.provider';
+import { EmisionService } from './emision/emision.service';
 import { PrismaModule } from './prisma/prisma.service';
 
 @Module({
@@ -36,6 +38,9 @@ import { PrismaModule } from './prisma/prisma.service';
     ValidacionService,
     RevisionService,
     AprobacionService,
+    EmisionService,
+    // Puerto criptográfico: cambiar de proveedor es cambiar esta línea (agilidad criptográfica).
+    { provide: FIRMA_PROVIDER, useClass: CryptoServiceProvider },
     DocumentosService,
     FileVaultService,
     AntimalwareService,
