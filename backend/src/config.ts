@@ -17,6 +17,8 @@ export interface AppConfig {
   smtpHost: string;
   smtpPort: number;
   mailFrom: string;
+  /** Conexión de SOLO LECTURA del verificador público (rol verificador_ro). */
+  verifyDatabaseUrl: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -27,6 +29,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
   if (!env.DATABASE_URL) {
     throw new Error('DATABASE_URL no está definido');
+  }
+  if (!env.VERIFY_DATABASE_URL) {
+    throw new Error('VERIFY_DATABASE_URL no está definido (conexión de solo lectura del verificador)');
   }
   const nodeEnv = env.NODE_ENV ?? 'development';
   return {
@@ -44,6 +49,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     smtpHost: env.SMTP_HOST ?? '127.0.0.1',
     smtpPort: Number(env.SMTP_PORT ?? 1025),
     mailFrom: env.MAIL_FROM ?? 'notificaciones@lab.espe.test',
+    verifyDatabaseUrl: env.VERIFY_DATABASE_URL,
   };
 }
 

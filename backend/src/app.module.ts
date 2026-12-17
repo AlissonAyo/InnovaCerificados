@@ -24,6 +24,8 @@ import { EntregaController } from './entrega/entrega.controller';
 import { EntregaService } from './entrega/entrega.service';
 import { NotificacionesService } from './notificaciones/notificaciones.service';
 import { PrismaModule } from './prisma/prisma.service';
+import { VerificacionController } from './verificacion/verificacion.controller';
+import { VerificacionService } from './verificacion/verificacion.service';
 
 @Module({
   imports: [
@@ -32,7 +34,7 @@ import { PrismaModule } from './prisma/prisma.service';
     PrismaModule,
     AuditModule,
   ],
-  controllers: [AuthController, ExpedientesController, RevisionController, AprobacionController, EntregaController],
+  controllers: [AuthController, ExpedientesController, RevisionController, AprobacionController, EntregaController, VerificacionController],
   providers: [
     { provide: APP_CONFIG, useFactory: () => loadConfig() },
     SessionService,
@@ -44,6 +46,7 @@ import { PrismaModule } from './prisma/prisma.service';
     EmisionService,
     EntregaService,
     NotificacionesService,
+    VerificacionService,
     // Puerto criptográfico: cambiar de proveedor es cambiar esta línea (agilidad criptográfica).
     { provide: FIRMA_PROVIDER, useClass: CryptoServiceProvider },
     DocumentosService,

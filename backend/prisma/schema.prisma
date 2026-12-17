@@ -481,3 +481,20 @@ model Descarga {
 
   @@index([recurso, recursoId])
 }
+
+// ---------------- Módulo 7: verificación independiente ----------------
+
+/// Registro de consultas del verificador público, sin datos personales del consultante
+/// (el origen se guarda como HMAC truncado, no la IP).
+model VerificacionConsulta {
+  id               String           @id @default(uuid()) @db.Uuid
+  at               DateTime         @default(now())
+  resultado        String
+  codigoConsultado String?
+  recurso          RecursoDescarga?
+  recursoId        String?          @db.Uuid
+  conArchivo       Boolean
+  origen           String?
+
+  @@index([at])
+}

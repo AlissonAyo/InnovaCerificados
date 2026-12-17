@@ -11,7 +11,8 @@
     "seed": "ts-node prisma/seed.ts",
     "user:create": "ts-node scripts/create-user.ts",
     "test": "jest --runInBand",
-    "cripto:politica": "ts-node scripts/politica-cripto.ts"
+    "cripto:politica": "ts-node scripts/politica-cripto.ts",
+    "db:rol-verificador": "ts-node scripts/rol-verificador.ts"
   },
   "dependencies": {
     "@napi-rs/canvas": "0.1.100",
